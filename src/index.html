@@ -183,7 +183,7 @@
             </select>
           </label>
           <label class="field">
-            <span data-i18n="lbl_safe_verify">安全模式修复验证等待（秒；退出安全模式后日常实例超过该时间未就绪则提示「修复可能未成功」；0 = 不验证）</span>
+            <span data-i18n="lbl_safe_verify">安全模式修复验证等待（秒；退出后日常实例超过该时间未就绪则提示；0 = 不验证）</span>
             <input id="set-safe-verify" type="number" min="0" max="3600" />
           </label>
         </div>
@@ -403,7 +403,7 @@
           <span class="py-head" data-i18n="tc_manage_title">系统组件状态（WebView2 / Rust / MSVC）</span>
           <table class="check-table">
             <tbody id="tc-body-manage">
-              <tr><td data-i18n="tc_checking">正在检测…</td></tr>
+              <tr><td data-i18n="tc_checking">正在检测工具链…</td></tr>
             </tbody>
           </table>
           <div class="row gap left">
@@ -456,7 +456,7 @@
           <!-- 安装位置（DSH）：只在「DSH 没装」时露出，预填 npm 默认全局目录；
                装到自定义目录后后端会把该目录写进用户 PATH（终端里也能直接用 dsh）。 -->
           <label class="field hidden" id="manage-dsh-dir-row">
-            <span data-i18n="wiz_dsh_dir_label">安装位置（已填 npm 默认全局目录，可修改）</span>
+            <span data-i18n="wiz_dsh_dir_label">安装位置（npm 的全局目录，已填 npm 默认值，可修改）</span>
             <div class="row">
               <input id="manage-dsh-dir" type="text" spellcheck="false" autocomplete="off"
                      value="C:\Users\<用户名>\AppData\Roaming\npm"
@@ -464,7 +464,7 @@
               <button class="btn small" data-pick="folder" data-kind="dsh-install-manage" data-target="manage-dsh-dir" data-i18n="btn_browse">浏览</button>
             </div>
           </label>
-          <div class="hint hidden" id="manage-dsh-dir-note" data-i18n="wiz_dsh_dir_note">这是 npm 的全局目录：改成 D:\dsh 之类即可装到别的盘（清空则用 npm 默认目录）。装到自定义目录后会自动把该目录加入你的用户 PATH（终端里也能直接用 dsh，不改系统 PATH）。</div>
+          <div class="hint hidden" id="manage-dsh-dir-note" data-i18n="wiz_dsh_dir_note">这是 npm 的全局目录。装 DSH 前会把它写进你用户级的 ~/.npmrc（prefix= 一行），这样终端里的 npm 与程序用的是同一个全局目录 —— 卸载时不必加任何参数：npm uninstall -g @deepseek-ai/dsh。注意这一行对所有全局包生效（pnpm 等也装到这里）。改成 D:\dsh 之类即可装到别的盘（清空则用 npm 默认目录）；装到自定义目录后会自动把该目录加入你的用户 PATH（终端里也能直接用 dsh，不改系统 PATH）。</div>
           <!-- 安装进度区：样式复用 Python 块的那套 —— 同一弹窗里同一种「按需安装器」 -->
           <div id="manage-install-progress" class="py-progress hidden">
             <div class="py-progress-head">
@@ -531,7 +531,7 @@
           </div>
           <div class="hint" id="registry-line"></div>
         </div>
-        <div class="hint" data-i18n="note_registry_align">点按钮才改，且只改 pnpm 自己那份配置；npm 那侧由项目 .npmrc 与用户 ~/.npmrc 决定，本程序不动它。改的是「今后安装记进锁文件的源」—— 已生成的 package-lock.json / pnpm-lock.yaml 不会被改写（要换源需重新生成）；各源的包都过 integrity 哈希校验，不会装到不一样的包，差别只是下载速度与镜像同步延迟。改完可以用「恢复」退回原值。</div>
+        <div class="hint" data-i18n="note_registry_align">点按钮才改，且只改 pnpm 自己那份配置（%LOCALAPPDATA%\pnpm\config\auth.ini）；npm 那侧由项目 .npmrc 与用户 ~/.npmrc 决定，本程序一个字节都不动。改的是「今后安装记进锁文件的源」—— 已生成的 package-lock.json / pnpm-lock.yaml 不会被改写（要换源需重新生成）；各源的包都过 integrity 哈希校验，不会装到不一样的包，差别只是下载速度与镜像同步延迟。改完可以用「恢复」退回原值。</div>
       </div>
     </div>
   </div>
@@ -595,7 +595,7 @@
         <div class="upd-backup">
           <div class="upd-backup-title" data-i18n="upd_backup_title">⚠ 请先备份 DSH 家目录</div>
           <code id="upd-backup-dir"></code>
-          <div class="upd-backup-note" data-i18n="upd_backup_note">无论升级还是退回旧版本都建议备份：配置、密钥与会话数据都在这里，另一个版本可能改写其格式。</div>
+          <div class="upd-backup-note" data-i18n="upd_backup_note">无论升级还是退回旧版本都建议先备份：配置、密钥与会话数据都在这里，另一个版本可能改写其格式。</div>
         </div>
         <!-- 更新失败后的诊断与「换源重试」区（默认隐藏）。
              为什么要有它：npm 失败只给一个退出码，真正原因（EIDLETIMEOUT / EPERM…）
@@ -683,7 +683,7 @@
       <div class="modal-actions">
         <button id="btn-py-uninstall-cancel" class="btn" data-i18n="btn_cancel">取消</button>
         <button id="btn-py-uninstall-extra-first" class="btn hidden" data-i18n="btn_py_uninstall_extra_first">先卸载扩展包，再卸办公包</button>
-        <button id="btn-py-uninstall-confirm" class="btn danger" data-i18n="btn_py_uninstall_confirm">确认卸载</button>
+        <button id="btn-py-uninstall-confirm" class="btn danger" data-i18n="btn_py_uninstall_confirm">确认卸载办公包</button>
       </div>
     </div>
   </div>
@@ -817,7 +817,7 @@
           <code id="safe-home"></code>
         </div>
         <div id="safe-archive-line" class="safe-fact hidden">
-          <span data-i18n="safe_fact_archived">旧安全环境已归档为：</span>
+          <span data-i18n="safe_fact_archived">旧安全环境已归档为（未删除）：</span>
           <code id="safe-archived-to"></code>
         </div>
         <div id="safe-cred-line" class="safe-cred"></div>
@@ -840,7 +840,7 @@
       <div class="safe-modal-body">
         <div id="safe-verify-msg" class="safe-fact"></div>
         <div class="safe-note" data-i18n="safe_verify_hint">
-          可返回安全模式继续修复，或留在日常模式自行排查（状态区会显示具体错误，也可点「启动」重试）。
+          可返回安全模式继续修复，或留在日常模式自行排查（状态区会显示具体错误，也可在系统托盘图标上点右键，选「启动 DSH」重试）。
         </div>
       </div>
       <div class="modal-actions">
@@ -907,7 +907,7 @@
         <div class="hint" data-i18n-html="tc_hint_wiz_html"></div>
         <table class="check-table">
           <tbody id="tc-body-wiz">
-            <tr><td data-i18n="tc_checking">正在检测…</td></tr>
+            <tr><td data-i18n="tc_checking">正在检测工具链…</td></tr>
           </tbody>
         </table>
         <div class="row gap left">
@@ -948,16 +948,15 @@
       <!-- Node.js 版本过低（低于 DSH 的运行下限）时的告警步骤。
            三条路都留着：一键升级到最新 LTS / 自行到官网下载 / 保留旧版本继续尝试。 -->
       <div id="wiz-step-node-old" class="wiz-step wiz-warn hidden">
-        <div class="wiz-step-title" data-i18n="wiz_node_old_title">Node.js 版本过低</div>
+        <div class="wiz-step-title" data-i18n="wiz_node_old_title">⚠ Node.js 版本过低</div>
         <div class="wiz-step-body">
           <!-- 这行由 main.js 用真实版本号重绘（含 <b> 标签，所以走 innerHTML 且值先转义），
                语言切换时由 renderWiz() 重新渲染 —— 因此**不挂** data-i18n-html，
                否则 applyDom 会用词典兜底文案把版本号覆盖掉。 -->
           <span id="wiz-node-old-detail">检测到 Node.js <b>—</b>，而 DSH 需要 <b>v22.19.0</b> 或更高；这个版本上 DSH 会启动失败。</span>
-          <span id="wiz-node-unknown-note" class="wiz-warn-note hidden" data-i18n="wiz_node_unknown_note">（无法解析本机 Node 版本号，请自行确认是否 ≥ 下限，否则 DSH 可能启动失败。）</span>
+          <span id="wiz-node-unknown-note" class="wiz-warn-note hidden" data-i18n="wiz_node_unknown_note">（本机 Node 版本号读不出或无法解析，请自行确认是否 ≥ 下限，否则 DSH 可能启动失败。）</span>
           <span class="wiz-warn-note" data-i18n="wiz_node_old_how">
-            升级会关闭并覆盖当前的 Node.js（安装在原目录，PATH 不变）；DSH 全局包装在用户目录，不受影响。也可以保留当前版本，稍后自行升级。
-          </span>
+            一键安装会下载官方 LTS 安装包（约 30MB，校验 SHA-256 后运行）：它会覆盖当前的 Node.js、安装在原目录，PATH 不变；DSH 的全局命令在用户目录，不受影响。          </span>
         </div>
         <div class="row gap left">
           <button id="wiz-btn-upgrade-node" class="btn primary" data-i18n="wiz_btn_upgrade_node">一键下载并安装最新 LTS</button>
@@ -968,8 +967,7 @@
           <button id="wiz-btn-node-recheck" class="btn subtle" data-i18n="wiz_btn_recheck">重新检测</button>
         </div>
         <div class="wiz-warn-note" data-i18n="wiz_node_ignore_note">
-          「仍要继续」= 接受 DSH 很可能起不来；程序不会再拦截启动。
-        </div>
+          「仍要继续」= 接受 DSH 很可能起不来（程序不会再拦截启动）。        </div>
       </div>
 
       <!-- 缺少 pnpm / pnpm 版本过低的引导步骤：**node+npm 都在、而 pnpm 缺失或低于下限**时出现。
@@ -1014,7 +1012,7 @@
              配过 prefix 时预填的也是对的；检测一回来就写入，用户改过就不再覆盖。
              装到自定义目录后后端会把该目录写进用户 PATH（终端里也能直接用 dsh）。 -->
         <label class="field">
-          <span data-i18n="wiz_dsh_dir_label">安装位置（已填 npm 默认全局目录，可修改）</span>
+          <span data-i18n="wiz_dsh_dir_label">安装位置（npm 的全局目录，已填 npm 默认值，可修改）</span>
           <div class="row">
             <input id="wiz-dsh-dir" type="text" spellcheck="false" autocomplete="off"
                    value="C:\Users\<用户名>\AppData\Roaming\npm"
@@ -1022,7 +1020,7 @@
             <button class="btn small" data-pick="folder" data-kind="dsh-install" data-target="wiz-dsh-dir" data-i18n="btn_browse">浏览</button>
           </div>
         </label>
-        <div class="wiz-warn-note" data-i18n="wiz_dsh_dir_note">这是 npm 的全局目录：改成 D:\dsh 之类即可装到别的盘（清空则用 npm 默认目录）。装到自定义目录后会自动把该目录加入你的用户 PATH（终端里也能直接用 dsh，不改系统 PATH）。</div>
+        <div class="wiz-warn-note" data-i18n="wiz_dsh_dir_note">这是 npm 的全局目录。装 DSH 前会把它写进你用户级的 ~/.npmrc（prefix= 一行），这样终端里的 npm 与程序用的是同一个全局目录 —— 卸载时不必加任何参数：npm uninstall -g @deepseek-ai/dsh。注意这一行对所有全局包生效（pnpm 等也装到这里）。改成 D:\dsh 之类即可装到别的盘（清空则用 npm 默认目录）；装到自定义目录后会自动把该目录加入你的用户 PATH（终端里也能直接用 dsh，不改系统 PATH）。</div>
       </div>
 
       <div id="wiz-progress" class="wiz-progress hidden">

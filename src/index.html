@@ -777,6 +777,27 @@
     </div>
   </div>
 
+  <!-- 重启确认弹窗：工具栏「⟳ 重启」在会话进行中被后端拦下时出现。
+       为什么单独做一个而不是复用退出弹窗：那个弹窗的按钮调的是 exit_decision，
+       会把退出闸的状态机推进到不可逆的 Exiting —— 重启是另一件事。
+       样式全部复用 .exit-* 那一套（同一个窄弹窗 + 同一个任务列表渲染器）。
+       同样必须加进 main.js 的 MODALS 数组，否则会被内嵌的 DSH 子 webview 盖住。 -->
+  <div id="restart-confirm-modal" class="modal hidden">
+    <div class="modal-box narrow exit-modal-box">
+      <div class="modal-title" data-i18n="restart_modal_title">有任务正在运行</div>
+      <div class="exit-modal-body">
+        <div class="exit-modal-desc" data-i18n="restart_modal_desc">
+          重启会中断以下任务。会话本身会保留，正在执行的那几步会丢失。
+        </div>
+        <div id="restart-task-list" class="exit-task-list"></div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-restart-cancel" class="btn" data-i18n="restart_btn_cancel">取消</button>
+        <button id="btn-restart-go" class="btn primary" data-i18n="restart_btn_go">仍要重启</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 安全模式引导横幅（进入成功后弹出；点击工具栏徽标可重新打开）。
        明确告知三件事：① 当前处于安全模式 ② 日常家目录路径 ③ 凭据借用结果。
        路径与凭据说明由 main.js 用 Rust 端 SafeReport 填充（凭据内容绝不经过 IPC）。 -->

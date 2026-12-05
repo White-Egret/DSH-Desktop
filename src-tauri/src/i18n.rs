@@ -47,6 +47,8 @@ pub fn t(key: &str) -> &'static str {
         "err_port_busy" => if en { "Port {0} is occupied by another process (possibly an already-running DSH, or another program). This app will not force-kill unknown processes." } else { "端口 {0} 已被其他进程占用（可能是已在运行的 DSH，也可能是其他程序）。本程序不会强制结束未知进程。" },
         "err_spawn_fail" => if en { "Failed to start DSH: {0} (path: {1}). Check that the path is valid and executable." } else { "启动 DSH 失败: {0}（路径: {1}）。请检查路径是否有效、程序是否有执行权限。" },
         "log_start_cmd" => if en { "[launcher] Command: \"{0}\" web --port {1} --no-open{2} (cwd: {3}, DSH_HOME: {4}, PID: {5}; DSH log file: {6})" } else { "[launcher] 启动命令: \"{0}\" web --port {1} --no-open{2}（进程工作目录: {3}，DSH_HOME: {4}，PID: {5}；DSH 输出日志: {6}）" },
+        // 重启守卫拦下一次重启时留痕：这条是手工验收「后端确实拦了、且没杀进程」的唯一凭据
+        "log_restart_blocked" => if en { "[launcher] Restart blocked: {0} task(s) still running; waiting for the user to confirm." } else { "[launcher] 已拦下重启：仍有 {0} 个任务在运行，等待用户确认。" },
         "log_wait_ready" => if en { "[launcher] Waiting for DSH to become ready (default http://127.0.0.1:{0}{1})..." } else { "[launcher] 正在等待 DSH 就绪（默认 http://127.0.0.1:{0}{1}）..." },
         "wait_suffix_timeout" => if en { ", timeout {0} s" } else { "，超时 {0} 秒" },
         "wait_suffix_infinite" => if en { ", no timeout (waits while the DSH process is alive)" } else { "，无超时限制（DSH 进程存活期间持续等待）" },

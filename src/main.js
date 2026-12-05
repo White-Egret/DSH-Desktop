@@ -208,7 +208,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- 模态框（打开时隐藏内嵌 DSH webview，避免其盖住弹窗） ----------
 
-const MODALS = ['settings-modal', 'manage-modal', 'log-modal', 'update-modal', 'safe-modal', 'safe-verify-modal', 'uninstall-modal', 'uninstall-pnpm-modal', 'exit-confirm-modal'];
+const MODALS = ['settings-modal', 'manage-modal', 'log-modal', 'update-modal', 'safe-modal', 'safe-verify-modal', 'uninstall-modal', 'uninstall-pnpm-modal', 'exit-confirm-modal', 'restart-confirm-modal'];
 
 function anyModalOpen() {
   return MODALS.some((m) => !$(m).classList.contains('hidden'));
@@ -959,6 +959,9 @@ function onMusicVolumeInput(v) {
 function onStatus(p) {
   const prev = status;
   status = p.status;
+  // DSH 自己掉了 / 状态走开到「不可重启」那一侧时收起重启确认弹窗：
+  // 不能让它挂在一个已经不存在的进程上（弹窗开着期间 restartPromptOpen 会锁住重启键）。
+  if (restartPromptOpen && !['running', 'running-external'].includes(status)) closeRestartPrompt();
   // 防御性同步：状态事件说处于安全模式而本地标记未置（事件丢失时兜底），
   // 从后端补一次完整的 SafeReport 再渲染。
   //
@@ -1108,7 +1111,7 @@ function refreshButtons() {
     if (unSafe) unSafe.disabled = true;
     return;
   }
-  $('btn-restart').disabled = busy || !['running', 'running-external'].includes(status);
+  $('btn-restart').disabled = busy || !['running', 'running-external'].includes(status) || restartPromptOpen;
   $('btn-update').disabled = busy || !config || !config.npm_exists;
   $('btn-safe').disabled = busy;
   $('btn-settings').disabled = updating;
@@ -1455,6 +1458,69 @@ async function renderExitTasks() {
 function stopExitListTimer() {
   if (exitListTimer) clearInterval(exitListTimer);
   exitListTimer = null;
+}
+
+// ---------- 重启确认弹窗（会话进行中不许静默重启） ----------
+//
+// 后端才是权威：点按钮先调 restart_dsh({ force: false })，由它查完活跃任务再决定
+// 「真重启」还是「把任务数交回来」。这里只负责显示与收集决定 —— 与 safe.rs
+// 「后端门禁 + 前端如实显示」同一套分工。
+// 弹窗开着时再点一次按钮不会叠加：restartPromptOpen 挡在最前面。
+
+let restartPromptOpen = false;
+let restartListTimer = null;
+
+async function requestRestart() {
+  if (restartPromptOpen) return;
+  try {
+    const report = await invoke('restart_dsh', { force: false });
+    if (report && report.restarted === false) openRestartPrompt();
+    // restarted === true：后端已停下并拉起，后续由 dsh-status 事件接管界面
+  } catch (e) {
+    toast(String(e), true);
+  }
+}
+
+function openRestartPrompt() {
+  restartPromptOpen = true;
+  $('btn-restart').disabled = true; // refreshButtons 也看这个标志，这里先按一次
+  showModal('restart-confirm-modal');
+  renderRestartTasks();
+  stopRestartListTimer();
+  restartListTimer = setInterval(renderRestartTasks, 1000);
+}
+
+function closeRestartPrompt() {
+  restartPromptOpen = false;
+  stopRestartListTimer();
+  hideModal('restart-confirm-modal');
+  // 取消后必须把重启键解禁：不然它会停在禁用态，直到下一次状态事件才重算。
+  refreshButtons();
+}
+
+function stopRestartListTimer() {
+  if (restartListTimer) clearInterval(restartListTimer);
+  restartListTimer = null;
+}
+
+/// 与退出弹窗共用同一个渲染器与样式：任务种类文案跟着语言变（不读后端传来的 title）。
+/// 列表空 = 会话刚好跑完了，主按钮退回「重启」——此时点它没有任何风险。
+async function renderRestartTasks() {
+  const tasks = await invoke('get_active_tasks').catch(() => []);
+  const box = $('restart-task-list');
+  if (!box) return;
+  box.textContent = '';
+  for (const task of tasks) box.append(renderExitTaskRow(task));
+  const go = $('btn-restart-go');
+  if (!tasks.length) {
+    const empty = document.createElement('div');
+    empty.className = 'exit-task-empty';
+    empty.textContent = t('exit_all_done');
+    box.append(empty);
+    go.textContent = t('btn_restart');
+  } else {
+    go.textContent = t('restart_btn_go');
+  }
 }
 
 // ---------- 事件监听 + 初始化 ----------
@@ -4254,7 +4320,7 @@ function wizFinish() {
 // ---------- 绑定 ----------
 
 function bindUI() {
-  $('btn-restart').onclick = () => invoke('restart_dsh').catch((e) => toast(String(e), true));
+  $('btn-restart').onclick = () => requestRestart();
   // 「▶ 启动」「■ 停止」已从工具栏移除（2026-10-21）：程序启动时自动拉起 DSH，
   // 日常用不到；卡在 error 状态时需要的「停止」逃生口改到托盘菜单（lib.rs）。
   $('btn-manage').onclick = openManage;
@@ -4361,6 +4427,24 @@ function bindUI() {
   // 「继续后台运行」→ 取消本次退出、藏托盘；「强制退出」→ 杀进程树后退出。
   $('btn-exit-keep').onclick = () => invoke('exit_decision', { decision: 'keep' }).catch(() => {});
   $('btn-exit-force').onclick = () => invoke('exit_decision', { decision: 'force' }).catch(() => {});
+
+  // 重启确认弹窗：确认才带 force: true 重调同一个命令，由后端放行去杀进程 + 拉起。
+  // 「取消」只关弹窗，对进程什么都不做。
+  $('btn-restart-cancel').onclick = () => closeRestartPrompt();
+  $('btn-restart-go').onclick = async () => {
+    closeRestartPrompt();
+    try {
+      await invoke('restart_dsh', { force: true });
+    } catch (e) {
+      toast(String(e), true);
+    }
+  };
+
+  // MODALS 的通用处理器（下面 forEach）点遮罩也会关掉本弹窗，但它不知道 restartPromptOpen：
+  // 这里补一条，让遮罩关闭走同一个 closeRestartPrompt（幂等），否则重启键会卡在禁用态。
+  $('restart-confirm-modal').addEventListener('mousedown', (ev) => {
+    if (ev.target === $('restart-confirm-modal')) closeRestartPrompt();
+  });
 
   // 安装/卸载页：自动检测 Node/npm/DSH 路径（原在首选项顶部，2026-11-07 搬入）
   // 结果显示在按钮正下方的 autodetect-result 行 —— 路径本来就是要给用户看的，

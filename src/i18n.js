@@ -515,6 +515,12 @@
     exit_all_done: '全部任务已完成，可以安全退出',
     exit_elapsed_sec: '已运行 {0} 秒',
     exit_elapsed_min: '已运行 {0} 分 {1} 秒',
+    // 重启确认弹窗（工具栏「⟳ 重启」在会话进行中被后端拦下）。任务行复用上面 exit_task_kind_*
+    // 与 exit_elapsed_*，空列表复用 exit_all_done —— 不另开一套文案。
+    restart_modal_title: '有任务正在运行',
+    restart_modal_desc: '重启会中断以下任务。会话本身会保留，正在执行的那几步会丢失。',
+    restart_btn_go: '仍要重启',
+    restart_btn_cancel: '取消',
     notify_killed_body: '上次有 {0} 个任务被意外中断',
     log_safe_ui_enter: '[safe] 用户请求进入安全模式…',
     log_safe_ui_exit: '[safe] 用户请求退出安全模式，返回日常模式…',
@@ -1069,6 +1075,12 @@
     exit_all_done: 'All tasks finished — safe to quit',
     exit_elapsed_sec: 'running for {0} s',
     exit_elapsed_min: 'running for {0} m {1} s',
+    // Restart confirmation prompt (toolbar "⟳ Restart" blocked by the backend mid-session).
+    // Task rows reuse exit_task_kind_* / exit_elapsed_* above; empty list reuses exit_all_done.
+    restart_modal_title: 'Tasks are still running',
+    restart_modal_desc: 'Restarting interrupts the tasks below. Sessions are kept; the step in progress is lost.',
+    restart_btn_go: 'Restart anyway',
+    restart_btn_cancel: 'Cancel',
     notify_killed_body: '{0} task(s) were interrupted last time',
     log_safe_ui_enter: '[safe] The user requested to enter Safe Mode…',
     log_safe_ui_exit: '[safe] The user requested to exit Safe Mode and return to the daily mode…',

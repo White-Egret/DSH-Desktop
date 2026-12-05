@@ -3413,8 +3413,19 @@ pub async fn stop_dsh(app: AppHandle) -> Result<(), String> {
     stop_internal(&app)
 }
 
+/// 「重启」的返回：`restarted = false` 表示**没有重启**，`blocked_tasks` 是当时仍在
+/// 运行的任务数 —— 前端据此弹确认框，用户确认后再带 `force: true` 重调本命令。
+///
+/// 为什么用结构化结果而不是 `Err(String)`：前端不该去猜错误文案（中英两套一改就断），
+/// 而「有任务在跑」不是失败，是**等人决定**的中间态。
+#[derive(Serialize)]
+pub struct RestartReport {
+    pub restarted: bool,
+    pub blocked_tasks: usize,
+}
+
 #[tauri::command]
-pub async fn restart_dsh(app: AppHandle) -> Result<(), String> {
+pub async fn restart_dsh(app: AppHandle, force: Option<bool>) -> Result<RestartReport, String> {
     if crate::safe::is_active(&app) {
         return Err(i18n::t("err_safe_active_op").to_string());
     }
@@ -3422,6 +3433,27 @@ pub async fn restart_dsh(app: AppHandle) -> Result<(), String> {
     if st != "running" && st != "running-external" {
         return Err(i18n::t("err_restart_not_running").to_string());
     }
+
+    // 守卫：有活跃任务、且用户还没在确认框里点头 → 一个进程都不动，把任务数交回前端。
+    // 探针沿用退出闸那套（shell 长任务 + DSH 会话切片），语义也一致：
+    //   · 只有我们自己启动的 DSH（status == running）才探会话；running-external 时
+    //     探针短路、切片清空 → 不拦（那个进程本来就不归我们杀）
+    //   · 探针不可用时不清切片（保留上一轮的判断）—— 宁可多问一次，也不静默腰斩
+    // `force: true` 直接放行：用户已经看过清单并确认过。
+    // 参数名刻意用单词 `force`：多词名（forceRestart）会被 Tauri 的
+    // camelCase/snake_case 转换绕晕，Option<bool> 在键名对不上时静默变成 None。
+    if !force.unwrap_or(false) {
+        let tasks = crate::exit_guard::get_active_tasks(app.clone());
+        if !tasks.is_empty() {
+            let n = tasks.len();
+            log_launcher(&app, &i18n::fmt("log_restart_blocked", &[&n]));
+            return Ok(RestartReport {
+                restarted: false,
+                blocked_tasks: n,
+            });
+        }
+    }
+
     if st == "running-external" {
         destroy_dsh_webview(&app);
         set_status(&app, "idle", None);
@@ -3429,7 +3461,13 @@ pub async fn restart_dsh(app: AppHandle) -> Result<(), String> {
         stop_internal(&app)?;
     }
     std::thread::sleep(Duration::from_millis(400));
-    start_internal(&app)
+    // 到这里已经**真的**重启了：start_internal 返回 Ok 表示新进程已 spawn
+    // （就绪与否由它内部的通知线程继续跟进，与今天的语义一致）。
+    start_internal(&app)?;
+    Ok(RestartReport {
+        restarted: true,
+        blocked_tasks: 0,
+    })
 }
 
 /// 端口被占用时：连接到现有服务（不接管、不停止该进程）
@@ -10178,5 +10216,15 @@ mod tests {
         // preboot_kb 自己把 panic 吃了，所以外层 catch_unwind 应当拿到 Ok
         let outcome = payload.expect("preboot_kb 必须内部捕获 panic，不能让它冒到调用方");
         assert_eq!(outcome, PrebootOutcome::Panicked, "panic 必须变成 Panicked 而不是传播");
+    }
+
+    /// 前端读的是 `report.restarted` / `report.blocked_tasks` —— 字段名一改 JS 就静默拿到
+    /// undefined（Tauri 的 IPC 不会报错），所以把这个形状挂一条测试。
+    #[test]
+    fn restart_report_shape_is_stable() {
+        let blocked = RestartReport { restarted: false, blocked_tasks: 2 };
+        let j = serde_json::to_string(&blocked).unwrap();
+        assert!(j.contains(r#""restarted":false"#), "实际: {j}");
+        assert!(j.contains(r#""blocked_tasks":2"#), "实际: {j}");
     }
 }

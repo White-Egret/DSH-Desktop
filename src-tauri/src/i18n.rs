@@ -46,7 +46,10 @@ pub fn t(key: &str) -> &'static str {
         "err_cwd_invalid" => if en { "Invalid configured path: the process working directory does not exist ({0}, derived from home dir {1}). Check the DSH home dir in Preferences." } else { "配置路径无效：启动进程工作目录不存在（{0}，由家目录 {1} 推导）。请在「首选项」中检查 DSH 家目录。" },
         "err_port_busy" => if en { "Port {0} is occupied by another process (possibly an already-running DSH, or another program). This app will not force-kill unknown processes." } else { "端口 {0} 已被其他进程占用（可能是已在运行的 DSH，也可能是其他程序）。本程序不会强制结束未知进程。" },
         "err_spawn_fail" => if en { "Failed to start DSH: {0} (path: {1}). Check that the path is valid and executable." } else { "启动 DSH 失败: {0}（路径: {1}）。请检查路径是否有效、程序是否有执行权限。" },
-        "log_start_cmd" => if en { "[launcher] Command: \"{0}\" web --port {1} --no-open{2} (cwd: {3}, DSH_HOME: {4}, PID: {5}; DSH log file: {6})" } else { "[launcher] 启动命令: \"{0}\" web --port {1} --no-open{2}（进程工作目录: {3}，DSH_HOME: {4}，PID: {5}；DSH 输出日志: {6}）" },
+        "log_start_cmd" => if en { "[launcher] Command: \"{0}\" {1} --port {2} --no-open{3} (cwd: {4}, DSH_HOME: {5}, PID: {6}; DSH log file: {7})" } else { "[launcher] 启动命令: \"{0}\" {1} --port {2} --no-open{3}（进程工作目录: {4}，DSH_HOME: {5}，PID: {6}；DSH 输出日志: {7}）" },
+        // Profile 名来自配置文件（谁都能手改），启动前校验失败时的提示与日志
+        "err_profile_bad" => if en { "Unusable profile name: {0}" } else { "Profile 名不可用：{0}" },
+        "err_extra_args_profile" => if en { "Remove --profile from extra arguments; the Profile setting decides it" } else { "附加启动参数里不能再写 --profile（Profile 由配置文件里的 profile 字段决定）" },
         // 重启守卫拦下一次重启时留痕：这条是手工验收「后端确实拦了、且没杀进程」的唯一凭据
         "log_restart_blocked" => if en { "[launcher] Restart blocked: {0} task(s) still running; waiting for the user to confirm." } else { "[launcher] 已拦下重启：仍有 {0} 个任务在运行，等待用户确认。" },
         "log_wait_ready" => if en { "[launcher] Waiting for DSH to become ready (default http://127.0.0.1:{0}{1})..." } else { "[launcher] 正在等待 DSH 就绪（默认 http://127.0.0.1:{0}{1}）..." },

@@ -1166,7 +1166,15 @@ fn dsh_home_dir() -> Option<PathBuf> {
 /// 同时也顺带确认这个 profile 确实存在（不存在时 DSH 会报错）。取不到就退到 `web`
 /// —— 桌面端起的就是 `dsh web`，而 `web` 正是 DSH 默认的 web profile。
 pub(crate) fn probe_profile(app: &AppHandle) -> Option<String> {
-    // ① 宿主进程环境（由 DSH 启动时注入，最权威 —— 它就是**正在跑的那个** profile）
+    // ① 配置里的 profile（本程序启动 DSH 时用的就是它 —— 比任何猜测都准）。
+    //    注意读的是**启动器进程**的配置；DSH 子进程的 env 在父进程里读不到。
+    //    不改这一处的后果最隐蔽：切到 dev 之后 office / py-bridge / kb 三套桥接
+    //    仍把插件注册进 profiles\web，新 profile 里一个工具都没有，而界面一切正常。
+    let configured = crate::config::active_profile(&crate::config::load(app).profile);
+    if profile_name_usable(&configured) {
+        return Some(configured);
+    }
+    // ② 退到宿主进程环境（由 DSH 启动时注入）
     for var in ["DSH_PROFILE", "DSH_PROFILE_NAME"] {
         if let Ok(p) = std::env::var(var) {
             let t = p.trim().to_string();
@@ -1175,7 +1183,7 @@ pub(crate) fn probe_profile(app: &AppHandle) -> Option<String> {
             }
         }
     }
-    // ② 退到 DSH_HOME 下**实际存在**的 profiles\<name>\：这比「猜 web」可靠 ——
+    // ③ 退到 DSH_HOME 下**实际存在**的 profiles\<name>\：这比「猜 web」可靠 ——
     //    猜错的后果是往一个不存在的 profile 里装 bundle，而 `dsh plugin add`
     //    会把它**创建**出来，于是用户凭空多出一个 profile、DSH 却不加载它。
     //    桌面端起 `dsh web`，所以 web 排第一；但只认「目录真的在」。
@@ -1186,8 +1194,8 @@ pub(crate) fn probe_profile(app: &AppHandle) -> Option<String> {
             }
         }
     }
-    // ③ 问 DDH 自己（--dump-config 会打印组合后的配置）。留作兜底：
-    //    首次安装、$DSH_HOME 还没建时前面两步都拿不到。
+    // ④ 问 DSH 自己（--dump-config 会打印组合后的配置）。留作兜底：
+    //    首次安装、$DSH_HOME 还没建时前面几步都拿不到。
     let Some((program, mut args)) = dsh_argv(app) else {
         return None;
     };

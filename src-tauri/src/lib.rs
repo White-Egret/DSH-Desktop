@@ -7,6 +7,7 @@ mod kb;
 mod logger;
 mod office;
 mod process;
+mod profiles;
 mod py_bridge;
 mod safe;
 mod secret;

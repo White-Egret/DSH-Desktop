@@ -1142,6 +1142,45 @@ pub(crate) fn validate_arg_field(field: &str, value: &str) -> Result<(), String>
     Ok(())
 }
 
+/// 构造 DSH 的 argv。**第一段是 profile 名**（`dsh <name>` 等价于 `dsh --profile <name>`），
+/// 后续顺序固定 `--port <p> --no-open`，再拼 extra_args。
+///
+/// 绝不在这里追加 `--profile`：实测 `dsh web --profile x` 会报
+/// `select a profile only once` —— `dsh <name>` 本身已被 CLI 展开成 `--profile <name>`，
+/// 再给一次就是重复选择。换 profile 只能替换第一段。
+///
+/// 刻意放在 `process.rs` 而不是 `profiles.rs`：`scripts/check-spawn-recursion.js`
+/// 按「含 spawn 痕迹的函数」建调用图找环，P4 的 `profiles::create` 会调
+/// `run_cmd_capture`（spawn 边），若 `start_internal` 又调回 `profiles::*` 就成环。
+/// `profiles` 必须保持叶子。
+pub(crate) fn launch_args_for(
+    profile: &str,
+    port: u16,
+    extra: &str,
+) -> Result<Vec<String>, String> {
+    // 启动前再校验一次 profile：它来自配置文件，而那份 JSON 任何同用户进程都能写，
+    // 本程序还会在开机自启时静默执行它。保存时的校验挡不住手改的文件。
+    if let Err(e) = crate::profiles::validate_boot_name(profile) {
+        return Err(i18n::fmt("err_profile_bad", &[&e.to_string()]));
+    }
+    let mut args: Vec<String> = vec![
+        profile.to_string(),
+        "--port".to_string(),
+        port.to_string(),
+        "--no-open".to_string(),
+    ];
+    for a in extra.split_whitespace() {
+        validate_arg_token("extra_args", a)?;
+        // `--profile` 必须在这里拦下：它会让 CLI 报「select a profile only once」，
+        // 而那句错误出现在 DSH 的 stderr 里，用户完全看不懂它在说什么。
+        if a == "--profile" || a.starts_with("--profile=") {
+            return Err(i18n::t("err_extra_args_profile").to_string());
+        }
+        args.push(a.to_string());
+    }
+    Ok(args)
+}
+
 /// 校验要交给 cmd.exe 的可执行文件路径。
 /// 只拒绝会破坏引号配对 / 触发批处理二次展开的字符（`"` `%` `!` 与控制字符）；
 /// `&`、空格、括号等在成对双引号内是字面量，允许，避免误伤
@@ -2136,22 +2175,20 @@ pub(crate) fn start_internal(app: &AppHandle) -> Result<(), String> {
         g.reset_session_log();
     }
 
-    // 启动命令等价于："<dsh_path>" web --port <port> --no-open [extra_args]
+    // 启动命令等价于："<dsh_path>" <profile> --port <port> --no-open [extra_args]
     // --no-open：DSH 官方参数，禁止其自动打开默认浏览器（Edge）
     //
-    // extra_args 来自配置文件（%APPDATA%\com.dsh.desktop\config.json）——那是任何
-    // 同用户进程都能写的明文 JSON，且本程序会在开机自启时静默执行它，
+    // profile 与 extra_args 都来自配置文件（%APPDATA%\com.dsh.desktop\config.json）——
+    // 那是任何同用户进程都能写的明文 JSON，且本程序会在开机自启时静默执行它，
     // 所以必须在「使用点」再校验一次（保存时的校验挡不住手改/被改的文件）。
-    let port_str = cfg.port.to_string();
-    let mut launch_args: Vec<String> =
-        vec!["web".to_string(), "--port".to_string(), port_str, "--no-open".to_string()];
-    for a in cfg.extra_args.split_whitespace() {
-        if let Err(e) = validate_arg_token("extra_args", a) {
+    let profile = config::active_profile(&cfg.profile);
+    let launch_args = match launch_args_for(&profile, cfg.port, &cfg.extra_args) {
+        Ok(v) => v,
+        Err(e) => {
             set_status(app, "error", Some(e.clone()));
             return Err(e);
         }
-        launch_args.push(a.to_string());
-    }
+    };
     let mut cmd = match command_for(&dsh_prog, &launch_args) {
         Ok(c) => c,
         Err(e) => {
@@ -2227,6 +2264,7 @@ pub(crate) fn start_internal(app: &AppHandle) -> Result<(), String> {
             "log_start_cmd",
             &[
                 &dsh_prog,
+                &profile,
                 &cfg.port,
                 &if cfg.extra_args.trim().is_empty() {
                     String::new()
@@ -3308,6 +3346,12 @@ pub fn save_config(app: AppHandle, config: Config) -> Result<ConfigReport, Strin
     if config.kb_pending.trim().is_empty() && !old_cfg.kb_pending.trim().is_empty() {
         config.kb_pending = old_cfg.kb_pending.clone();
     }
+    // Profile 不是设置页字段（P3 之前前端提交的 Config 里根本没有它）。
+    // 缺字段时沿用磁盘值 —— 否则用户手改 config.json 切了 profile，
+    // 点一次「保存首选项」就静默回到 web，且没有任何提示。
+    if config.profile.trim().is_empty() && !old_cfg.profile.trim().is_empty() {
+        config.profile = old_cfg.profile.clone();
+    }
     config::save(&app, &config)?;
     // 固定显示模式下「收起」没有意义：顺手清掉，免得前端漏同步时内容区仍按 0 偏移
     if config.toolbar_mode != "auto" {
@@ -3321,7 +3365,7 @@ pub fn save_config(app: AppHandle, config: Config) -> Result<ConfigReport, Strin
     // 安全模式激活时窗口标题带本地化前缀（[安全模式] / [Safe Mode]），语言切换后同步刷新
     crate::safe::refresh_title_if_active(&app);
     // 同步 DSH 的偏好 → locale.preference（profile 的 cordis.patch.yml；旧版 settings.yaml 一并写出）
-    match config::sync_dsh_locale(&config.dsh_home_dir, &config.language) {
+    match config::sync_dsh_locale(&config.dsh_home_dir, &config::active_profile(&config.profile), &config.language) {
         Ok(()) => emit_log(
             &app,
             "launcher",
@@ -3336,7 +3380,7 @@ pub fn save_config(app: AppHandle, config: Config) -> Result<ConfigReport, Strin
     // 同步 DSH 的偏好 → ui-theme.preference（cordis.patch.yml；旧版 settings.yaml 一并写出）。
     // 旧版 DSH 的 settings-file 提供器监视文件、已打开的页面实时换肤；新版 DSH（0.2.x）
     // 在启动时解析补丁层、没有文件监视器，主题在其下次启动后生效（语言两条路径都需重启）。
-    match config::sync_dsh_theme(&config.dsh_home_dir, &config.appearance) {
+    match config::sync_dsh_theme(&config.dsh_home_dir, &config::active_profile(&config.profile), &config.appearance) {
         Ok(()) => emit_log(
             &app,
             "launcher",
@@ -8420,8 +8464,9 @@ pub fn finish_setup(app: AppHandle) -> Result<ConfigReport, String> {
     config::save(&app, &cfg)?;
     // 引导完成后按用户配置同步一次 DSH 界面语言与外观（外观值此时已继承自
     // DSH 现有配置或默认 system，写回等价于确认，不会覆盖 DSH 现有主题）
-    let _ = config::sync_dsh_locale(&cfg.dsh_home_dir, &cfg.language);
-    let _ = config::sync_dsh_theme(&cfg.dsh_home_dir, &cfg.appearance);
+    let prof = config::active_profile(&cfg.profile);
+    let _ = config::sync_dsh_locale(&cfg.dsh_home_dir, &prof, &cfg.language);
+    let _ = config::sync_dsh_theme(&cfg.dsh_home_dir, &prof, &cfg.appearance);
     log_launcher(&app, i18n::t("log_setup_done"));
     Ok(get_config(app))
 }
@@ -8440,7 +8485,11 @@ pub fn set_language(app: AppHandle, lang: String) -> Result<(), String> {
         log_launcher(&app, &i18n::fmt("err_lang_persist_fail", &[&e]));
     }
     // 家目录可能还不存在：sync_dsh_locale 内部会创建目录与文件，best-effort
-    if let Err(e) = config::sync_dsh_locale(&cfg.dsh_home_dir, &lang) {
+    if let Err(e) = config::sync_dsh_locale(
+        &cfg.dsh_home_dir,
+        &config::active_profile(&cfg.profile),
+        &lang,
+    ) {
         log_launcher(&app, &i18n::fmt("err_locale_sync_fail", &[&e]));
     }
     i18n::set_lang(&lang);
@@ -10226,5 +10275,41 @@ mod tests {
         let j = serde_json::to_string(&blocked).unwrap();
         assert!(j.contains(r#""restarted":false"#), "实际: {j}");
         assert!(j.contains(r#""blocked_tasks":2"#), "实际: {j}");
+    }
+
+    /// argv 的形状：**第一段是 profile 名**，后面顺序固定。
+    /// 这条钉住"换 profile 是替换第一段、不是追加 --profile"——追加会触发 CLI 的
+    /// "select a profile only once"，而那是个用户完全看不懂的错误。
+    #[test]
+    fn launch_args_put_profile_first() {
+        assert_eq!(
+            launch_args_for("dev", 3080, "").unwrap(),
+            vec!["dev", "--port", "3080", "--no-open"]
+        );
+    }
+
+    /// extra_args 里写 --profile 必须拦下：它会让 DSH 报"重复选择 profile"。
+    #[test]
+    fn launch_args_reject_profile_in_extra_args() {
+        let e = launch_args_for("web", 3080, "--profile x").unwrap_err();
+        assert!(e.contains("--profile"), "错误文案应提到 --profile，实际: {e}");
+        // `--profile=x` 这种粘连写法同样要拦
+        assert!(launch_args_for("web", 3080, "--profile=x").is_err());
+    }
+
+    /// 合法 extra_args 追加在固定的前四段之后，顺序不动。
+    #[test]
+    fn launch_args_append_extra_tokens_after_fixed_prefix() {
+        let args = launch_args_for("dev", 1, "--log-level debug").unwrap();
+        assert_eq!(&args[..4], &["dev", "--port", "1", "--no-open"]);
+        assert_eq!(&args[4..], &["--log-level", "debug"]);
+    }
+
+    /// 保留名 / 非法名在构造 argv 这一步就被拒绝，不会 spawn 出一条必败的命令。
+    #[test]
+    fn launch_args_reject_unusable_profile() {
+        for p in ["desktop", "Desktop", "a/b", "", "a b"] {
+            assert!(launch_args_for(p, 3080, "").is_err(), "{p:?} 应被拒绝");
+        }
     }
 }

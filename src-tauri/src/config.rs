@@ -40,8 +40,17 @@ pub struct Config {
     pub pnpm_registry_prev: String,
     /// DSH Web 服务端口（默认 3080，可在设置页修改，1~65535）
     pub port: u16,
-    /// 附加启动参数（空格分隔，追加在 `dsh web --port <port> --no-open` 之后）
+    /// 附加启动参数（空格分隔，追加在 `dsh <profile> --port <port> --no-open` 之后）
     pub extra_args: String,
+    /// 当前激活的 DSH Profile：`<DSH_HOME>/profiles/<name>` 里的 name，
+    /// 也就是启动命令的**第一段**（`dsh <name>` 等价于 `dsh --profile <name>`，
+    /// 见 `profiles::validate_boot_name` 与 `process::launch_args_for`）。
+    ///
+    /// 空串 = 老配置没有这个键。注意结构体上的 `#[serde(default)]` 是**字段级**的：
+    /// 缺键时 serde 取的是 `String::default()`（空串），**不是** `Config::default()`
+    /// 里的 `"web"`。所以真正兜底的是 `config::active_profile()`，`Default` 里的值
+    /// 只服务全新环境。
+    pub profile: String,
     /// DSH 的 npm 包名（用于 `npm view <name> dist-tags` 与更新命令）
     pub package_name: String,
     /// 等待 DSH 就绪的超时时间（秒）；0 = 一直等待（只要 DSH 进程还活着）
@@ -202,6 +211,9 @@ impl Default for Config {
             pnpm_registry_prev: String::new(),
             port: 3080,
             extra_args: String::new(),
+            // 默认跑 DSH 的默认 web profile（`dsh web`）。老配置缺这个键时由
+            // `active_profile()` 兜底，见该函数。
+            profile: "web".to_string(),
             package_name: "@deepseek-ai/dsh".to_string(),
             // DSH 冷启动（尤其重启电脑后首次）可能需要 1~2 分钟以上，默认给足 6 分钟
             health_timeout_secs: 360,
@@ -1217,17 +1229,18 @@ pub fn normalize_toolbar_mode(raw: &str) -> &'static str {
 /// `- id: locale` 条目）。这里**两个文件都写**：patch 文件给新版 DSH；
 /// `<家目录>\settings.yaml` 的扁平块照旧写出，旧版 DSH（latest 通道）依旧联动。
 /// 任一失败都会如实报错 —— 只报其一，会让「看起来成功」的那侧掩盖另一侧。
-pub fn sync_dsh_locale(home_dir: &str, language: &str) -> Result<(), String> {
+pub fn sync_dsh_locale(home_dir: &str, profile: &str, language: &str) -> Result<(), String> {
     let pref = if language.eq_ignore_ascii_case("en") { "en" } else { "zh" };
-    write_dsh_preference(home_dir, "locale", "@deepseek-ai/dsh-client-locale", pref)
+    write_dsh_preference(home_dir, profile, "locale", "@deepseek-ai/dsh-client-locale", pref)
 }
 
 /// 把外观同步进 DSH 的配置（同 sync_dsh_locale 的双写策略）。
 /// 注意：新版 DSH 的补丁层在启动时解析、lib 里没有任何文件监视器 —— 只有旧版
 /// DSH 的 settings-file 提供器才做实时热加载。对新版 DSH，主题在其下次启动后生效。
-pub fn sync_dsh_theme(home_dir: &str, appearance: &str) -> Result<(), String> {
+pub fn sync_dsh_theme(home_dir: &str, profile: &str, appearance: &str) -> Result<(), String> {
     write_dsh_preference(
         home_dir,
+        profile,
         "ui-theme",
         "@deepseek-ai/dsh-client-ui-theme",
         normalize_appearance(appearance),
@@ -1236,9 +1249,15 @@ pub fn sync_dsh_theme(home_dir: &str, appearance: &str) -> Result<(), String> {
 
 /// 双写：新版 DSH 读 profile 的 cordis.patch.yml，旧版读家目录的 settings.yaml。
 /// 两个落点写的是同一个键（`preference`），值也一致。
-fn write_dsh_preference(home_dir: &str, id: &str, name: &str, pref: &str) -> Result<(), String> {
+fn write_dsh_preference(
+    home_dir: &str,
+    profile: &str,
+    id: &str,
+    name: &str,
+    pref: &str,
+) -> Result<(), String> {
     let home = validate_home_dir(home_dir)?;
-    let patch = sync_patch_preference(&dsh_profile_dir(&home), id, name, pref);
+    let patch = sync_patch_preference(&dsh_profile_dir(&home, profile), id, name, pref);
     let legacy = sync_dsh_setting(&home, id, pref);
     match (patch, legacy) {
         (Ok(()), Ok(())) => Ok(()),
@@ -1332,29 +1351,36 @@ fn sync_dsh_setting(home_dir: &str, block: &str, pref: &str) -> Result<(), Strin
     Ok(())
 }
 
+// ---------- Profile：当前激活的 profile 名 ----------
+
+/// 从配置里取「实际要用的 profile 名」：空 / 非法一律回落到 `"web"`。
+///
+/// 为什么非法值也回落而不是报错：这个函数在 `load()` 里就被调用（读主题等），
+/// 一条被手改坏的配置不该让整个程序打不开。日志侧由调用方按需记一条。
+///
+/// 这是全程序**唯一**的 profile 事实来源：凡是要知道「现在跑的是哪个 profile」，
+/// 都来问这里，不要去看目录里有什么再猜（猜错就是第二套事实，见方案 §4.1）。
+pub fn active_profile(raw: &str) -> String {
+    let t = raw.trim();
+    if t.is_empty() {
+        return "web".to_string();
+    }
+    match crate::profiles::validate_boot_name(t) {
+        Ok(()) => t.to_string(),
+        Err(_) => "web".to_string(),
+    }
+}
+
 // ---------- profile 的 cordis.patch.yml（DSH 0.2.x 的偏好层） ----------
 
-/// profile 目录（cordis.patch.yml 所在）。
+/// profile 目录（`cordis.patch.yml` 所在）：`<home>/profiles/<profile>`。
 ///
-/// 与 py_bridge::probe_profile 同一优先级，但不依赖 AppHandle（config.rs 不碰它）：
-/// ① `DSH_PROFILE_DIR`（最权威 —— 它就是正在跑的那个 profile 的目录）；
-/// ② `<家目录>\profiles\` 下**实际存在**的 web / default（桌面端起的是 `dsh web`）；
-/// ③ 兜底 `<家目录>\profiles\web`（新建 profile 的标准位置，写前会建目录）。
-fn dsh_profile_dir(home_dir: &str) -> PathBuf {
-    if let Ok(p) = std::env::var("DSH_PROFILE_DIR") {
-        let t = p.trim();
-        if !t.is_empty() {
-            return PathBuf::from(t);
-        }
-    }
-    let home = PathBuf::from(home_dir);
-    for name in ["web", "default"] {
-        let dir = home.join("profiles").join(name);
-        if dir.is_dir() {
-            return dir;
-        }
-    }
-    home.join("profiles").join("web")
+/// 刻意**不再**优先读 `DSH_PROFILE_DIR` 环境变量，也不再遍历 `web` / `default` 看谁在：
+/// 启动器自己决定跑哪个 profile，而那个环境变量可能来自别的应用（官方 Electron 桌面端
+/// 就会把它指向自己的 profile），跟着走会把语言/主题写进**别人**的目录。猜目录同理 ——
+/// 猜错就等于造出第二套事实来源。这里只认启动器已经定下来的 profile。
+fn dsh_profile_dir(home_dir: &str, profile: &str) -> PathBuf {
+    PathBuf::from(home_dir).join("profiles").join(profile)
 }
 
 /// 一个顶层条目在 patch 文件里的定位结果。
@@ -1563,14 +1589,14 @@ fn read_patch_preference(profile_dir: &Path, id: &str) -> Option<String> {
 /// 仅用于「老配置没有 appearance 字段时继承 DSH 现有主题」：文件缺失、块缺失、
 /// 值非法一律返回 None（调用方保持自己的默认值），绝不在此处写盘。
 /// 新版 DSH（0.2.x）读 profile 的 cordis.patch.yml；旧版读 `<家目录>\settings.yaml`。
-pub fn read_dsh_theme(home_dir: &str) -> Option<String> {
+pub fn read_dsh_theme(home_dir: &str, profile: &str) -> Option<String> {
     let home = home_dir.trim();
     if home.is_empty() {
         return None; // 未配置家目录：绝不回退到相对路径去读进程 CWD 里的同名文件
     }
     // 新版 DSH：patch 层的 ui-theme 条目。条目存在但值认不出 → 按无现有主题处理、
     // 不再回落 settings.yaml —— 那一侧属于旧版 DSH，两套值可能各自漂移。
-    if let Some(v) = read_patch_preference(&dsh_profile_dir(home), "ui-theme") {
+    if let Some(v) = read_patch_preference(&dsh_profile_dir(home, profile), "ui-theme") {
         return match normalize_appearance(&v) {
             "system" if !v.eq_ignore_ascii_case("system") => None,
             other => Some(other.to_string()),
@@ -1686,7 +1712,8 @@ pub fn load(app: &AppHandle) -> Config {
             // 迁移：旧配置必然没有 appearance 字段——先从 DSH 现有配置继承
             // 现有主题，再写盘，保证磁盘与内存一致（否则下次加载读到 system 会翻回去）
             Some(mut c) => {
-                if let Some(t) = read_dsh_theme(&c.dsh_home_dir) {
+                let prof = active_profile(&c.profile);
+                if let Some(t) = read_dsh_theme(&c.dsh_home_dir, &prof) {
                     c.appearance = t;
                 }
                 let _ = save(app, &c);
@@ -1711,7 +1738,8 @@ pub fn load(app: &AppHandle) -> Config {
     // 尚未走完向导）时，继承 DSH 现有主题（cordis.patch.yml，回落旧版 settings.yaml）；读不到则保持默认 system。
     // 这样升级桌面端不会把用户已经在 DSH 页面里选好的外观改掉。
     if !has_appearance {
-        if let Some(t) = read_dsh_theme(&cfg.dsh_home_dir) {
+        let prof = active_profile(&cfg.profile);
+        if let Some(t) = read_dsh_theme(&cfg.dsh_home_dir, &prof) {
             cfg.appearance = t;
         }
     }
@@ -2001,6 +2029,69 @@ fn read_ui_language_override(app: &AppHandle) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `active_profile` 是全程序唯一的 profile 事实来源：空 / 非法一律回落到 web。
+    /// 空串这条尤其重要——结构体的 `#[serde(default)]` 是字段级的，老配置缺 `profile`
+    /// 键时 serde 给的是 `String::default()`（空串）而不是 `Config::default()` 的 "web"。
+    #[test]
+    fn active_profile_falls_back_to_web_for_empty_or_unusable() {
+        for raw in ["", "   ", "desktop", "Desktop", "a b", "a/b", "."] {
+            assert_eq!(active_profile(raw), "web", "{raw:?} 应回落到 web");
+        }
+    }
+
+    /// 合法名原样返回，且**不做大小写归一**：ByDev 在 Windows 上确实能启动，
+    /// 把它改写成 bydev 会让日志与目录路径对不上用户手写的那份配置。
+    #[test]
+    fn active_profile_keeps_valid_names_verbatim() {
+        assert_eq!(active_profile("dev"), "dev");
+        assert_eq!(active_profile("web"), "web");
+        assert_eq!(active_profile("ByDev"), "ByDev");
+        // 两侧空白要修掉，但不能因此丢掉名字
+        assert_eq!(active_profile("  dev  "), "dev");
+    }
+
+    /// profile 目录只由「家目录 + profile 名」决定，不读 DSH_PROFILE_DIR，
+    /// 也不看目录里谁存在 —— 那两种做法都会制造第二套事实来源。
+    #[test]
+    fn profile_dir_is_home_profiles_name() {
+        let got = dsh_profile_dir(r"D:\DSH\Home", "devdemo");
+        assert_eq!(got, PathBuf::from(r"D:\DSH\Home").join("profiles").join("devdemo"));
+    }
+
+    /// 切换 profile 之后，语言/主题只能写进**那个** profile，绝不能碰到 web。
+    ///
+    /// 这是 P1 最容易写错、后果最隐蔽的一处：写错目录时界面一切正常，用户却在
+    /// 新 profile 里看不到任何偏好变化。用两个真实目录把它钉住。
+    #[test]
+    fn preference_write_lands_in_the_active_profile_only() {
+        let _g = lock();
+        let home = scratch_dir("profile-scope");
+        let profiles = home.join("profiles");
+        let web = profiles.join("web");
+        let dev = profiles.join("devdemo");
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::create_dir_all(&dev).unwrap();
+        // web 里预置一份内容，稍后核对它一个字节都没变
+        let web_patch = web.join("cordis.patch.yml");
+        let web_before = "- id: locale\n  config:\n    preference: zh\n";
+        std::fs::write(&web_patch, web_before).unwrap();
+
+        let home_str = home.to_string_lossy().to_string();
+        sync_dsh_locale(&home_str, "devdemo", "en").expect("写 devdemo");
+
+        assert_eq!(
+            read_patch_preference(&dev, "locale").as_deref(),
+            Some("en"),
+            "locale 必须写进 devdemo"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&web_patch).unwrap(),
+            web_before,
+            "web 的 cordis.patch.yml 不该被改动"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn python_bridge_pending_survives_load_save_roundtrip() {

@@ -3347,11 +3347,16 @@ pub fn save_config(app: AppHandle, config: Config) -> Result<ConfigReport, Strin
         config.kb_pending = old_cfg.kb_pending.clone();
     }
     // Profile 不是设置页字段（P3 之前前端提交的 Config 里根本没有它）。
-    // 缺字段时沿用磁盘值 —— 否则用户手改 config.json 切了 profile，
-    // 点一次「保存首选项」就静默回到 web，且没有任何提示。
-    if config.profile.trim().is_empty() && !old_cfg.profile.trim().is_empty() {
-        config.profile = old_cfg.profile.clone();
-    }
+    //
+    // **无条件**取磁盘值，不能写成"缺字段时才沿用"：`Config` 上的
+    // `#[serde(default)]` 是**容器级**的，缺 `profile` 键时填的是 `Config::default()`
+    // 里的 `"web"`，不是空串（见单测 missing_profile_key_deserializes_to_web_not_empty）。
+    // 按空串判断的守卫因此永远不触发，前端每保存一次就把手改的 profile 静默抹回 web
+    // —— 这条在真机上踩过：手改 devdemo、切语言保存、再看配置已经是 web。
+    //
+    // 代价：P3 接设置页时不能走 `save_config` 改 profile，要单独写一条命令。
+    // 本来也该如此 —— 切 profile 需要重启 DSH，和普通设置不是一类操作。
+    config.profile = old_cfg.profile.clone();
     config::save(&app, &config)?;
     // 固定显示模式下「收起」没有意义：顺手清掉，免得前端漏同步时内容区仍按 0 偏移
     if config.toolbar_mode != "auto" {

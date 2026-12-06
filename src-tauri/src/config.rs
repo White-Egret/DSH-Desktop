@@ -2031,8 +2031,6 @@ mod tests {
     use super::*;
 
     /// `active_profile` 是全程序唯一的 profile 事实来源：空 / 非法一律回落到 web。
-    /// 空串这条尤其重要——结构体的 `#[serde(default)]` 是字段级的，老配置缺 `profile`
-    /// 键时 serde 给的是 `String::default()`（空串）而不是 `Config::default()` 的 "web"。
     #[test]
     fn active_profile_falls_back_to_web_for_empty_or_unusable() {
         for raw in ["", "   ", "desktop", "Desktop", "a b", "a/b", "."] {
@@ -2051,11 +2049,25 @@ mod tests {
         assert_eq!(active_profile("  dev  "), "dev");
     }
 
+    /// serde 的容器级 `#[serde(default)]` 用的是 **`Config::default()`**，不是字段类型的
+    /// `Default` —— 所以 config.json 缺 `profile` 键时，反序列化得到的是 `"web"` 而**不是**
+    /// 空串。这条钉住那个真机教训：`save_config` 里"缺字段才沿用磁盘值"的守卫因此永远
+    /// 不触发，前端（显式白名单，压根不发 `profile`）每保存一次就把手改的 profile 抹回 web。
+    #[test]
+    fn missing_profile_key_deserializes_to_web_not_empty() {
+        let json = r#"{"port":3080}"#;
+        let c: Config = serde_json::from_str(json).expect("deserialize");
+        assert_eq!(
+            c.profile, "web",
+            "容器级 serde(default) 会填 Config::default() 的值，不是空串"
+        );
+        assert!(!c.profile.trim().is_empty(), "非空 → 基于空串的守卫永远不会触发");
+    }
+
     /// profile 目录只由「家目录 + profile 名」决定，不读 DSH_PROFILE_DIR，
     /// 也不看目录里谁存在 —— 那两种做法都会制造第二套事实来源。
     #[test]
-    fn profile_dir_is_home_profiles_name() {
-        let got = dsh_profile_dir(r"D:\DSH\Home", "devdemo");
+    fn profile_dir_is_home_profiles_name() {        let got = dsh_profile_dir(r"D:\DSH\Home", "devdemo");
         assert_eq!(got, PathBuf::from(r"D:\DSH\Home").join("profiles").join("devdemo"));
     }
 

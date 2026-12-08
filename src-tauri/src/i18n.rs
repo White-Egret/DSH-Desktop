@@ -246,6 +246,21 @@ pub fn t(key: &str) -> &'static str {
         // 日常用不到（程序启动时自动拉起），但卡在 error 状态时「停止」是逃生口。
         "tray_start_dsh" => if en { "Start DSH" } else { "启动 DSH" },
         "tray_stop_dsh" => if en { "Stop DSH" } else { "停止 DSH" },
+        // ---------- Profile 子菜单（托盘） ----------
+        "tray_profile" => if en { "Profile" } else { "Profile" },
+        "tray_profile_no_web" => if en { " (no web UI)" } else { "（无 Web 界面）" },
+        "tray_profile_open_dir" => if en { "Open profiles folder" } else { "打开 Profile 目录" },
+        "err_profile_missing" => if en { "Profile \"{0}\" does not exist ({1} not found)" } else { "Profile「{0}」不存在（找不到 {1}）" },
+        "err_profile_not_web" => if en { "Profile \"{0}\" has no web UI and cannot be used as the everyday profile" } else { "Profile「{0}」没有 Web 界面，不能作为日常 Profile 启动" },
+        "err_profile_switch_busy" => if en { "DSH is \"{0}\" right now; wait until it settles before switching profile" } else { "DSH 当前状态为「{0}」，请等它稳定后再切换 Profile" },
+        "profile_switch_confirm_title" => if en { "Switch profile" } else { "切换 Profile" },
+        "profile_switch_confirm_body" => if en { "Switching to \"{0}\" restarts DSH and interrupts the tasks below:" } else { "切换到「{0}」会重启 DSH，以下任务会被中断：" },
+        "profile_switch_btn_go" => if en { "Switch anyway" } else { "仍要切换" },
+        "profile_switch_btn_cancel" => if en { "Cancel" } else { "取消" },
+        "log_profile_switched" => if en { "[launcher] Profile switched: {0} → {1}" } else { "[launcher] Profile 已切换：{0} → {1}" },
+        "log_profile_switch_noop" => if en { "[launcher] Profile is already \"{0}\"; nothing to switch" } else { "[launcher] Profile 已经是「{0}」，无需切换" },
+        "log_profile_switch_cancelled" => if en { "[launcher] Profile switch cancelled by the user (config and process untouched)" } else { "[launcher] 用户取消了 Profile 切换（配置与进程均未改动）" },
+        "log_profile_switch_deferred" => if en { "[launcher] Profile recorded as \"{0}\"; DSH is not running, so it applies at the next start" } else { "[launcher] Profile 已记为「{0}」，DSH 当前未在运行，下次启动生效" },
 
         // ---------- 首次运行引导：Node.js ----------
         "err_setup_busy" => if en { "A guided setup task is already running" } else { "已有引导安装任务正在进行" },

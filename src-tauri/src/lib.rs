@@ -18,7 +18,6 @@ mod window_state;
 
 use std::time::Duration;
 use tauri::{
-    menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, RunEvent, WindowEvent,
 };
@@ -89,6 +88,8 @@ pub fn run(launched_by_autostart: bool) {
             process::start_dsh,
             process::stop_dsh,
             process::restart_dsh,
+            // Profile 切换：托盘子菜单与 P3 的设置页共用这一个命令
+            profiles::switch_profile,
             process::connect_existing,
             process::set_dsh_webview_visible,
             // 工具栏模式（固定显示 / 自动隐藏）：收起状态由前端上报，光标探测兜底
@@ -204,54 +205,13 @@ pub fn run(launched_by_autostart: bool) {
                 }
             }
 
-            // ---- 2. 构建托盘菜单（文案随界面语言） ----
-            let show_item = MenuItemBuilder::new(i18n::t("tray_show"))
-                .id("show_window")
-                .build(app)?;
-            let autostart_item = CheckMenuItemBuilder::new(i18n::t("tray_autostart"))
-                .id("toggle_autostart")
-                .build(app)?;
-            // 同步系统实际注册状态到菜单勾选
-            {
-                use tauri_plugin_autostart::ManagerExt;
-                let enabled = app.autolaunch().is_enabled().unwrap_or(false);
-                let _ = autostart_item.set_checked(enabled);
-            }
-            let quit_item = MenuItemBuilder::new(i18n::t("tray_quit"))
-                .id("quit_app")
-                .build(app)?;
-            // 「启动 / 停止 DSH」从工具栏搬到托盘（用户要求 2026-10-21）：
-            // 程序启动时会自动拉起 DSH，日常根本用不到这两项；但**卡在 error 状态时
-            // 必须有「停止」这个逃生口** —— 那时状态机拒绝重复启动，而前端只剩
-            // 「退出整个程序」一条路。放进托盘正好：平时看不见，需要时右键就有。
-            let start_item = MenuItemBuilder::new(i18n::t("tray_start_dsh"))
-                .id("start_dsh")
-                .build(app)?;
-            let stop_item = MenuItemBuilder::new(i18n::t("tray_stop_dsh"))
-                .id("stop_dsh")
-                .build(app)?;
-            let tray_menu = MenuBuilder::new(app)
-                .item(&show_item)
-                .separator()
-                .item(&start_item)
-                .item(&stop_item)
-                .separator()
-                .item(&autostart_item)
-                .separator()
-                .item(&quit_item)
-                .build()?;
-
-            // 将菜单项放入 managed state，托盘菜单回调和前端 invoke 都能同步勾选
-            app.manage(TrayMenuItems {
-                show_item: show_item.clone(),
-                autostart_item: autostart_item.clone(),
-                quit_item: quit_item.clone(),
-                start_item: start_item.clone(),
-                stop_item: stop_item.clone(),
-            });
+            // ---- 2. 构建托盘菜单（文案随界面语言；Profile 子菜单现读磁盘） ----
+            let tray_menu = build_tray_menu(app.handle())?;
 
             // ---- 3. 创建托盘图标（使用打包进二进制的默认窗口图标，已是替换后的鲸鱼图标） ----
-            let _tray = TrayIconBuilder::new()
+            // with_id("main")：rebuild_tray 靠 tray_by_id("main") 找回托盘图标。
+            // 默认 id 拿不到 —— 菜单重建会静默失败（菜单一直是旧的）。
+            let _tray = TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("DSH Desktop")
                 .menu(&tray_menu)
@@ -278,15 +238,14 @@ pub fn run(launched_by_autostart: bool) {
                                 }
                                 Ok(()) => {
                                     let new_state = !currently;
-                                    // 同步托盘菜单勾选
-                                    if let Some(items) = app_handle.try_state::<TrayMenuItems>() {
-                                        let _ = items.autostart_item.set_checked(new_state);
-                                    }
                                     let line = i18n::fmt(
                                         "log_tray_autostart_state",
                                         &[&i18n::t(if new_state { "word_on" } else { "word_off" })],
                                     );
                                     process::log_launcher(app_handle, &line);
+                                    // 重建托盘菜单：勾选状态从系统真实注册状态重读，
+                                    // 比维护一个可能过期的勾选可靠。
+                                    rebuild_tray(app_handle);
                                     // 通知前端同步设置开关
                                     let _ = app_handle.emit(
                                         "autostart-changed",
@@ -322,6 +281,24 @@ pub fn run(launched_by_autostart: bool) {
                             tauri::async_runtime::spawn(async move {
                                 if let Err(e) = process::stop_dsh(a.clone()).await {
                                     process::log_launcher(&a, &format!("[tray] 停止 DSH 失败：{e}"));
+                                }
+                            });
+                        }
+                        "profile_open_dir" => {
+                            let a = app_handle.clone();
+                            tauri::async_runtime::spawn(async move { open_profiles_dir(&a); });
+                        }
+                        // Profile 子菜单：菜单项 id 形如 "profile:<name>"。
+                        // 托盘回调跑在主线程，任何等待都不能在这里做 —— 一律 spawn。
+                        id if profiles::parse_menu_id(id).is_some() => {
+                            let name = profiles::parse_menu_id(id).unwrap_or_default().to_string();
+                            let a = app_handle.clone();
+                            tauri::async_runtime::spawn(async move {
+                                if let Err(e) =
+                                    profiles::switch_profile(a.clone(), name, None).await
+                                {
+                                    // 与现有托盘分支同一风格：失败只记日志，绝不 panic
+                                    process::log_launcher(&a, &format!("[tray] 切换 Profile 失败：{e}"));
                                 }
                             });
                         }
@@ -429,29 +406,108 @@ pub fn run(launched_by_autostart: bool) {
         });
 }
 
-/// 托盘菜单中需要跨回调访问的菜单项（用于同步勾选状态与语言切换后的文案刷新）
-struct TrayMenuItems {
-    show_item: MenuItem<tauri::Wry>,
-    autostart_item: CheckMenuItem<tauri::Wry>,
-    quit_item: MenuItem<tauri::Wry>,
-    /// 「启动 DSH」/「停止 DSH」：从工具栏搬过来的两项（2026-10-21）。
-    /// 保留在 state 里是为了语言切换后能刷新文案。
-    start_item: MenuItem<tauri::Wry>,
-    stop_item: MenuItem<tauri::Wry>,
+/// 托盘菜单（每次重建都从配置与磁盘现读，不缓存任何句柄）。
+///
+/// 为什么要重建而不是改文案：Profile 子菜单的内容取决于磁盘上的 profiles 目录，
+/// 句柄方案在菜单结构变化时整个失效；而重建的成本是毫秒级。
+fn build_tray_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{
+        CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder, SubmenuBuilder,
+    };
+    let cfg = config::load(app);
+    let active = config::active_profile(&cfg.profile);
+    let autostart_on = {
+        use tauri_plugin_autostart::ManagerExt;
+        app.autolaunch().is_enabled().unwrap_or(false)
+    };
+    let profiles_dir = config::validate_home_dir(&cfg.dsh_home_dir)
+        .map(|h| std::path::PathBuf::from(h).join("profiles"))
+        .unwrap_or_default();
+
+    let show = MenuItemBuilder::new(i18n::t("tray_show")).id("show_window").build(app)?;
+    let start = MenuItemBuilder::new(i18n::t("tray_start_dsh")).id("start_dsh").build(app)?;
+    let stop = MenuItemBuilder::new(i18n::t("tray_stop_dsh")).id("stop_dsh").build(app)?;
+    let auto = CheckMenuItemBuilder::new(i18n::t("tray_autostart"))
+        .id("toggle_autostart")
+        .checked(autostart_on)
+        .build(app)?;
+    let quit = MenuItemBuilder::new(i18n::t("tray_quit")).id("quit_app").build(app)?;
+
+    // Profile 子菜单：列出本机 profile，当前项打勾，无 Web 界面的置灰
+    // （点了必然 wait_ready 超时 —— 一个 profile 只能有一个 app，见 is_web_capable）。
+    let mut sub = SubmenuBuilder::new(app, i18n::t("tray_profile"));
+    for p in profiles::list(&profiles_dir) {
+        let label = if p.has_web_app {
+            p.name.clone()
+        } else {
+            format!("{}{}", p.name, i18n::t("tray_profile_no_web"))
+        };
+        let item = CheckMenuItemBuilder::new(label)
+            .id(profiles::menu_id_for(&p.name))
+            .checked(p.name == active)
+            .enabled(p.has_web_app)
+            .build(app)?;
+        sub = sub.item(&item);
+    }
+    let open_dir = MenuItemBuilder::new(i18n::t("tray_profile_open_dir"))
+        .id("profile_open_dir")
+        .build(app)?;
+    let submenu = sub.separator().item(&open_dir).build()?;
+
+    MenuBuilder::new(app)
+        .item(&show)
+        .separator()
+        .item(&submenu)
+        .separator()
+        .item(&start)
+        .item(&stop)
+        .separator()
+        .item(&auto)
+        .separator()
+        .item(&quit)
+        .build()
 }
 
-/// 语言变更后刷新托盘菜单文字（save_config 时调用；菜单操作需主线程执行）
-pub fn refresh_tray_texts(app: &tauri::AppHandle) {
+/// 重建托盘菜单（切语言、切自启、切 profile 后都要调）。
+///
+/// `set_menu` 与菜单项构造内部都会自己投递到主线程，所以这里再包一层是安全的
+/// （`run_on_main_thread` 在主线程上是内联执行，不会死锁）。
+pub fn rebuild_tray(app: &tauri::AppHandle) {
     let app = app.clone();
     let _ = app.clone().run_on_main_thread(move || {
-        if let Some(items) = app.try_state::<TrayMenuItems>() {
-            let _ = items.show_item.set_text(i18n::t("tray_show"));
-            let _ = items.autostart_item.set_text(i18n::t("tray_autostart"));
-            let _ = items.quit_item.set_text(i18n::t("tray_quit"));
-            let _ = items.start_item.set_text(i18n::t("tray_start_dsh"));
-            let _ = items.stop_item.set_text(i18n::t("tray_stop_dsh"));
+        if let Ok(menu) = build_tray_menu(&app) {
+            if let Some(tray) = app.tray_by_id("main") {
+                let _ = tray.set_menu(Some(menu));
+            }
         }
     });
+}
+
+/// 打开 `<家目录>\profiles`（托盘「打开 Profile 目录」）。
+///
+/// 任何失败只记日志、不弹窗 —— 托盘里点错了不该打扰人。
+fn open_profiles_dir(app: &tauri::AppHandle) {
+    let cfg = config::load(app);
+    let dir = match config::validate_home_dir(&cfg.dsh_home_dir) {
+        Ok(h) => std::path::PathBuf::from(h).join("profiles"),
+        Err(e) => {
+            process::log_launcher(app, &format!("[tray] 打开 Profile 目录失败：{e}"));
+            return;
+        }
+    };
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        process::log_launcher(
+            app,
+            &format!("[tray] 创建 profiles 目录失败：{}（{e}）", dir.display()),
+        );
+        return;
+    }
+    if let Err(e) = std::process::Command::new("explorer")
+        .arg(dir.as_os_str())
+        .spawn()
+    {
+        process::log_launcher(app, &format!("[tray] 打开 Profile 目录失败：{e}"));
+    }
 }
 
 /// 把外观设置映射到原生窗口主题（标题栏深浅）。

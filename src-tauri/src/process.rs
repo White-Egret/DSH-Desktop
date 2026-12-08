@@ -3366,7 +3366,7 @@ pub fn save_config(app: AppHandle, config: Config) -> Result<ConfigReport, Strin
     // 语言切换即时生效：本会话后续的 launcher 日志、托盘菜单文字（前端自行切换界面文案）。
     // DSH 自身界面语言通过 cordis.patch.yml（旧版 settings.yaml 一并写出）联动，需 DSH 重启后变化。
     i18n::set_lang(&config.language);
-    crate::refresh_tray_texts(&app);
+    crate::rebuild_tray(&app);
     // 安全模式激活时窗口标题带本地化前缀（[安全模式] / [Safe Mode]），语言切换后同步刷新
     crate::safe::refresh_title_if_active(&app);
     // 同步 DSH 的偏好 → locale.preference（profile 的 cordis.patch.yml；旧版 settings.yaml 一并写出）
@@ -3502,6 +3502,14 @@ pub async fn restart_dsh(app: AppHandle, force: Option<bool>) -> Result<RestartR
             });
         }
     }
+
+    // 先校验、后停进程：参数非法时必须在**动任何进程之前**就返回。
+    // （P1 实测：校验原本在 start_internal 里，于是 extra_args 非法时用户看到的是
+    //  「DSH 已被停掉 + 一条报错」，而不是「拒绝重启、原样运行」。）
+    // launch_args_for 是纯函数，这里只是提前跑一次；真正 spawn 时 start_internal 会再跑一遍。
+    let cfg = config::load(&app);
+    let profile = config::active_profile(&cfg.profile);
+    launch_args_for(&profile, cfg.port, &cfg.extra_args)?;
 
     if st == "running-external" {
         destroy_dsh_webview(&app);
@@ -8498,7 +8506,7 @@ pub fn set_language(app: AppHandle, lang: String) -> Result<(), String> {
         log_launcher(&app, &i18n::fmt("err_locale_sync_fail", &[&e]));
     }
     i18n::set_lang(&lang);
-    crate::refresh_tray_texts(&app);
+    crate::rebuild_tray(&app);
     if old != lang {
         log_launcher(&app, &i18n::fmt("log_lang_changed", &[&lang]));
     }

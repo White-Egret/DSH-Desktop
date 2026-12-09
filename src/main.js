@@ -135,12 +135,33 @@ async function copyText(text) {
 // ---------- Toast ----------
 
 let toastTimer = null;
+let toastRevealTimer = null;
+
+/// toast 在内嵌 DSH 页面（原生子 webview）之上**看不见** —— 原生窗口不参与 DOM 层叠，
+/// z-index 对它无效。DSH 在跑时任何报错都会被吞掉（P2 验收 §5.7 实证）。
+///
+/// 修法与 refreshPage 同源：弹 toast 时把 webview 临时藏起来，到期后**交给
+/// syncWebviewVisibility 决定放不放回**（它才认弹窗状态）。隐藏那一下必须自己发指令
+/// 并同步去重缓存 —— syncWebviewVisibility 算出的 want 在没有弹窗时是 true，
+/// 调它只会把页面显示出来，与这里要的正好相反。
 function toast(msg, isError = false) {
   const el = $('toast');
   el.textContent = msg;
   el.className = 'toast' + (isError ? ' error' : '');
+  const ms = isError ? 6000 : 3500;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), isError ? 6000 : 3500);
+  clearTimeout(toastRevealTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
+  // 只在 DSH 页面真的盖着时藏（没在跑时 webview 不存在，后端是 no-op，但省一次 IPC）
+  if (!['running', 'running-external'].includes(status)) return;
+  toastHiding = true;
+  invoke('set_dsh_webview_visible', { visible: false }).catch(() => {});
+  webviewVisibleSent = false; // 同步缓存：否则 syncWebviewVisibility 会误判成「已达成」而不重发
+  toastRevealTimer = setTimeout(() => {
+    toastHiding = false;
+    webviewVisibleSent = null; // 清缓存强制重发：这期间用户可能开过弹窗又关掉，缓存已不可信
+    syncWebviewVisibility(); // 弹窗还开着就保持隐藏，否则把内嵌页放回来
+  }, ms);
 }
 
 // ---------- 刷新页面（只刷新内嵌 DSH 页面，不重启服务） ----------
@@ -182,7 +203,9 @@ function refreshPage() {
 /// 强制要求「显示内嵌页」（刷新流程用），但弹窗还开着时保持隐藏。
 /// 顺手把记下的意图同步成实际发出的值 —— 否则去重逻辑会以为后端还是旧状态。
 function showDshWebviewUnlessModal() {
-  if (anyModalOpen()) return;
+  // toast 正借着这块地方显示时也不能放回：刷新是 1.6 s、toast 是 3.5/6 s，
+  // 不挡这一下就会把还没消失的提示盖掉 —— 与 syncWebviewVisibility 同一个理由。
+  if (anyModalOpen() || toastHiding) return;
   webviewVisibleSent = true;
   invoke('set_dsh_webview_visible', { visible: true }).catch(() => {
     webviewVisibleSent = null;
@@ -223,8 +246,12 @@ function anyModalOpen() {
 /// 记住上次发过的值，只在**真的变化**时才发，这类抖动窗口就从根上少了一大半。
 let webviewVisibleSent = null;
 
+/// toast 正在借内嵌页的地方显示（期间强制保持 webview 隐藏）。
+let toastHiding = false;
+
 function syncWebviewVisibility() {
-  const want = !anyModalOpen();
+  // toast 期间强制保持隐藏：它正借着这块地方显示，任何弹窗开合都不该把 webview 放回来。
+  const want = !anyModalOpen() && !toastHiding;
   if (want === webviewVisibleSent) return; // 与后端已达成的状态一致：不必再发
   webviewVisibleSent = want;
   // 无 webview 时 Rust 端为 no-op，可安全调用
@@ -1523,6 +1550,72 @@ async function renderRestartTasks() {
   }
 }
 
+// ---------- 设置页：Profile 下拉（托盘能切，这里给人看） ----------
+//
+// 后端是权威：列表来自 list_profiles，切换走 switch_profile。
+// 两条纪律：
+//   ① 下拉框**不参与 saveSettings** —— save_config 无条件沿用磁盘上的 profile，
+//      靠保存流程改 profile 会静默失效（1.9.1 真机教训）。
+//   ② 切换的确认框由后端弹（原生），前端不再弹一层 —— switch_profile 返回 Ok 只表示
+//      「已切」或「用户取消了」，前端无从区分，所以不要再根据返回值做任何推断。
+
+let profileSwitching = false;
+
+/// 拉一次列表并重画下拉与状态行。openSettings 与切换后都调它。
+async function refreshProfileSelect() {
+  const sel = $('set-profile');
+  const line = $('profile-state-line');
+  if (!sel || !line) return;
+  let report;
+  try {
+    report = await invoke('list_profiles');
+  } catch (e) {
+    sel.textContent = '';
+    sel.disabled = true;
+    line.textContent = t('profile_list_fail', String(e));
+    return;
+  }
+  sel.textContent = '';
+  sel.disabled = false;
+  for (const p of report.profiles) {
+    const opt = document.createElement('option');
+    opt.value = p.name;
+    opt.disabled = !p.has_web_app;
+    opt.textContent = p.has_web_app
+      ? t('profile_option', p.name, p.bundle_count)
+      : t('profile_option_no_web', p.name);
+    if (p.name === report.active) opt.selected = true;
+    sel.append(opt);
+  }
+  // 配置指向的 profile 不在列表里（目录被删 / 归档 / 被手改成非法值）：如实说出来，
+  // 不要假装下拉的第一项就是当前值 —— 那会让用户以为「切过去了」，下次启动却回落到 web。
+  line.textContent = report.profiles.some((p) => p.name === report.active)
+    ? t('profile_state_ok', report.active, report.profiles_dir)
+    : t('profile_state_missing', report.active, report.profiles_dir);
+}
+
+/// 选中即切换。没有"保存"这一步（见上面的纪律 ①）。
+async function onProfileChange() {
+  const sel = $('set-profile');
+  const line = $('profile-state-line');
+  const name = sel.value;
+  if (!name || profileSwitching) return;
+  profileSwitching = true;
+  sel.disabled = true;
+  line.textContent = t('profile_switching', name); // 先让状态行说话
+  try {
+    await invoke('switch_profile', { name, force: false });
+  } catch (e) {
+    toast(String(e), true);
+  } finally {
+    profileSwitching = false;
+    // 无论成败都重拉一次：成功时勾选要跟着走；失败时把下拉拉回真实状态
+    // （switch_profile 可能已经写了配置或停在半路，界面不能留着旧值骗人）。
+    await refreshProfileSelect();
+    refreshButtons();
+  }
+}
+
 // ---------- 事件监听 + 初始化 ----------
 
 async function init() {
@@ -1536,6 +1629,9 @@ async function init() {
     // 托盘菜单或设置开关切换了开机自启后同步 UI（line: "on" | "off"）
     $('set-autostart').checked = e.payload.line === 'on';
   });
+  // 托盘发起的切换失败：窗口已被后端唤回，这里只需要把原因摆到人眼前。
+  // toast 现在会临时让出内嵌页（见 toast()），所以 DSH 在跑时也看得见。
+  await listen('profile-switch-failed', (e) => toast(String(e.payload), true));
   await listen('setup-status', (e) => onSetupStatus(e.payload));
   await listen('setup-result', (e) => onSetupResult(e.payload));
   // 首选项「Python 安装」的逐行输出（pip 的实时输出；由后端 spawn_log_reader 转发）
@@ -1762,6 +1858,8 @@ function applyLanguage(lang) {
       el.textContent = t('lbl_desktop_version', String(v));
       el.classList.remove('hidden');
     }).catch(() => {});
+    // Profile 下拉的选项文案与状态行都是动态拼的、不挂 data-i18n，applyDom 管不到
+    refreshProfileSelect();
   }
   // 「Node.js，pnpm与DSH」块的版本行与安装/卸载切换同理：整行由动态文案拼成、
   // 按钮显隐由检测结果决定，都不挂 data-i18n —— 切语言后按缓存重绘；
@@ -1824,6 +1922,10 @@ function openSettings() {
   // 用户环境变量 DSH_HOME 那行小字（新终端会拿到的持久值）：勾选框已经改成自动规则，
   // 这里只剩「每次打开设置页读一次注册表现值」
   refreshHomeEnvInfo();
+  // Profile 下拉：列表要现问后端（磁盘上的 profiles 可能刚被外部改过）。
+  // 不要在这里写 `$('set-profile').value = config.profile` —— 列表还没拉，
+  // 同步赋值只会写进一个空的 <select>，什么也选不中。
+  refreshProfileSelect();
   // 「npm 缓存位置」「npm 全局目录 / 用户 PATH」与「包源 registry」、「Node.js，pnpm与DSH
   // （卸载 DSH）」四块都在「安装/卸载」弹窗里（openManage），不在这里刷新 ——
   // 它们已不在这个面板上。
@@ -3180,6 +3282,9 @@ async function saveSettings() {
     python_bridge_pending: (config && config.python_bridge_pending) || '',
     // 更新命令不再有可配置参数：固定 install -g <包名>@<频道>，
     // 频道由「更新 DSH」弹窗里的 latest / next 单选决定（见 renderUpdateModal）
+    // 注意：这里**故意不带 `profile`**。它不是设置页字段 —— 下拉框选中即调
+    // switch_profile，而 save_config 无条件沿用磁盘上的 profile（1.9.1 真机教训：
+    // 靠保存流程改 profile 会被守卫覆盖回旧值）。漏掉这一行不是 bug。
   };
   // 本次保存**之前**的家目录：家目录被改回默认值（于是自动删 DSH_HOME）时，
   // 后端要靠它认领上一次写进去的值（必须在 config 被 save_config 的返回值覆盖之前记下来）
@@ -4344,6 +4449,9 @@ function bindUI() {
   $('btn-settings').onclick = openSettings;
   $('btn-cancel-settings').onclick = () => hideModal('settings-modal');
   $('btn-save-settings').onclick = saveSettings;
+  // Profile 下拉：选中即切换（不经过「保存」）；「打开目录」走与托盘同一个后端命令。
+  $('set-profile').onchange = () => onProfileChange();
+  $('btn-profile-open-dir').onclick = () => invoke('open_profiles_dir').catch((e) => toast(String(e), true));
   $('btn-close-log').onclick = () => hideModal('log-modal');
   $('btn-clear-log').onclick = () => { logBody.innerHTML = ''; };
   $('btn-cancel-update').onclick = () => hideModal('update-modal');

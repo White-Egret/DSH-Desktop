@@ -88,8 +88,11 @@ pub fn run(launched_by_autostart: bool) {
             process::start_dsh,
             process::stop_dsh,
             process::restart_dsh,
-            // Profile 切换：托盘子菜单与 P3 的设置页共用这一个命令
+            // Profile：托盘与设置页共用的两条命令（切换 / 列表）
             profiles::switch_profile,
+            profiles::list_profiles,
+            // 设置页「打开目录」与托盘共用；托盘路径把错误转成日志
+            profiles::open_profiles_dir,
             process::connect_existing,
             process::set_dsh_webview_visible,
             // 工具栏模式（固定显示 / 自动隐藏）：收起状态由前端上报，光标探测兜底
@@ -286,7 +289,15 @@ pub fn run(launched_by_autostart: bool) {
                         }
                         "profile_open_dir" => {
                             let a = app_handle.clone();
-                            tauri::async_runtime::spawn(async move { open_profiles_dir(&a); });
+                            tauri::async_runtime::spawn(async move {
+                                if let Err(e) = profiles::open_profiles_dir(a.clone()) {
+                                    // 托盘路径保持「失败只记日志、不弹窗」的老纪律
+                                    process::log_launcher(
+                                        &a,
+                                        &format!("[tray] 打开 Profile 目录失败：{e}"),
+                                    );
+                                }
+                            });
                         }
                         // Profile 子菜单：菜单项 id 形如 "profile:<name>"。
                         // 托盘回调跑在主线程，任何等待都不能在这里做 —— 一律 spawn。
@@ -299,6 +310,10 @@ pub fn run(launched_by_autostart: bool) {
                                 {
                                     // 与现有托盘分支同一风格：失败只记日志，绝不 panic
                                     process::log_launcher(&a, &format!("[tray] 切换 Profile 失败：{e}"));
+                                    // 但不能只有日志：托盘操作时窗口可能藏在托盘，用户什么都看不到。
+                                    // 先唤回窗口，再让前端弹 toast（toast 现在会临时让出内嵌页）。
+                                    show_main_window(&a);
+                                    let _ = a.emit("profile-switch-failed", e);
                                 }
                             });
                         }
@@ -481,33 +496,6 @@ pub fn rebuild_tray(app: &tauri::AppHandle) {
             }
         }
     });
-}
-
-/// 打开 `<家目录>\profiles`（托盘「打开 Profile 目录」）。
-///
-/// 任何失败只记日志、不弹窗 —— 托盘里点错了不该打扰人。
-fn open_profiles_dir(app: &tauri::AppHandle) {
-    let cfg = config::load(app);
-    let dir = match config::validate_home_dir(&cfg.dsh_home_dir) {
-        Ok(h) => std::path::PathBuf::from(h).join("profiles"),
-        Err(e) => {
-            process::log_launcher(app, &format!("[tray] 打开 Profile 目录失败：{e}"));
-            return;
-        }
-    };
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        process::log_launcher(
-            app,
-            &format!("[tray] 创建 profiles 目录失败：{}（{e}）", dir.display()),
-        );
-        return;
-    }
-    if let Err(e) = std::process::Command::new("explorer")
-        .arg(dir.as_os_str())
-        .spawn()
-    {
-        process::log_launcher(app, &format!("[tray] 打开 Profile 目录失败：{e}"));
-    }
 }
 
 /// 把外观设置映射到原生窗口主题（标题栏深浅）。

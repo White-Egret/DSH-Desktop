@@ -157,6 +157,22 @@
             <input id="set-timeout" type="number" min="0" max="3600" />
           </label>
         </div>
+        <!-- Profile：托盘已经能切（P2），这里是给人看的入口。
+             选中即调 switch_profile（写配置 + 重启 DSH），**不参与「保存」** ——
+             save_config 无条件沿用磁盘上的 profile（1.9.1 真机教训），走保存流程会静默抹掉。
+             无 Web 界面的项（headless / acp / sdk 型）置灰，判据与托盘同一个 is_web_capable。 -->
+        <div class="row two">
+          <label class="field">
+            <span data-i18n="lbl_profile">Profile（决定这次启动加载哪一套插件）</span>
+            <select id="set-profile"></select>
+          </label>
+          <div class="field">
+            <span id="profile-state-line" class="hint"></span>
+            <div class="row left">
+              <button id="btn-profile-open-dir" class="btn small" data-i18n="btn_profile_open_dir">打开目录</button>
+            </div>
+          </div>
+        </div>
         <div class="row two">
           <label class="field">
             <span data-i18n="lbl_close_action">点击窗口 X 时</span>

@@ -521,6 +521,16 @@
     restart_modal_desc: '重启会中断以下任务。会话本身会保留，正在执行的那几步会丢失。',
     restart_btn_go: '仍要重启',
     restart_btn_cancel: '取消',
+    // 设置页的 Profile 下拉（P3）。切换走 switch_profile，不参与「保存」——
+    // save_config 无条件沿用磁盘上的 profile（1.9.1 真机教训）。
+    lbl_profile: 'Profile（决定这次启动加载哪一套插件）',
+    btn_profile_open_dir: '打开目录',
+    profile_option: '{0}（{1} 个插件包）',
+    profile_option_no_web: '{0}（无 Web 界面）',
+    profile_state_ok: '当前：{0} · 目录 {1}',
+    profile_state_missing: '⚠ 配置指向「{0}」，但它不在 {1} 里 —— 下次启动会回落到 web',
+    profile_switching: '正在切换到「{0}」…',
+    profile_list_fail: '读取 Profile 列表失败：{0}',
     notify_killed_body: '上次有 {0} 个任务被意外中断',
     log_safe_ui_enter: '[safe] 用户请求进入安全模式…',
     log_safe_ui_exit: '[safe] 用户请求退出安全模式，返回日常模式…',
@@ -1081,6 +1091,17 @@
     restart_modal_desc: 'Restarting interrupts the tasks below. Sessions are kept; the step in progress is lost.',
     restart_btn_go: 'Restart anyway',
     restart_btn_cancel: 'Cancel',
+    // Profile dropdown on the settings page (P3). Switching goes through
+    // switch_profile and never through "Save" — save_config always keeps the
+    // profile found on disk (1.9.1 field lesson).
+    lbl_profile: 'Profile (which plugin set this launch loads)',
+    btn_profile_open_dir: 'Open folder',
+    profile_option: '{0} ({1} bundles)',
+    profile_option_no_web: '{0} (no web UI)',
+    profile_state_ok: 'Current: {0} · folder {1}',
+    profile_state_missing: '⚠ Config points at "{0}" but it is not in {1} — the next start falls back to web',
+    profile_switching: 'Switching to "{0}"…',
+    profile_list_fail: 'Failed to read the profile list: {0}',
     notify_killed_body: '{0} task(s) were interrupted last time',
     log_safe_ui_enter: '[safe] The user requested to enter Safe Mode…',
     log_safe_ui_exit: '[safe] The user requested to exit Safe Mode and return to the daily mode…',

@@ -7,6 +7,7 @@
 //!   - **不要**在这里放 `launch_args_for`（构造 argv 是 `process.rs` 的职责，理由见该函数
 //!     注释：`scripts/check-spawn-recursion.js` 按调用图找环，本模块不参与 argv 构造）。
 
+use serde::Serialize;
 use tauri::AppHandle;
 
 use crate::{i18n, process};
@@ -324,6 +325,85 @@ pub async fn switch_profile(
     Ok(())
 }
 
+/// 设置页要的三样事实：能选的 profile、当前是哪个、当前 profile 的说明。
+#[derive(Serialize)]
+pub struct ProfileListItem {
+    pub name: String,
+    /// false = 没有 Web 界面，设置页下拉要置灰（与托盘同一判据 `is_web_capable`）
+    pub has_web_app: bool,
+    /// 这一项是不是当前 profile
+    pub active: bool,
+    /// bundle 数量（`read_bundles` 的长度），设置页用来提示"这个 profile 装了多少插件"
+    pub bundle_count: usize,
+}
+
+#[derive(Serialize)]
+pub struct ProfileListReport {
+    /// 按名字字典序，与托盘顺序一致
+    pub profiles: Vec<ProfileListItem>,
+    /// `config::active_profile` 的结果 —— 列表里可能没有它（配置指向的目录被删了/改名了），
+    /// 界面要能显示「当前配置指向 X，但它不在列表里」
+    pub active: String,
+    /// `<home>\profiles` 的绝对路径，设置页拿它显示给用户
+    pub profiles_dir: String,
+}
+
+/// 设置页的 Profile 下拉：列表 + 当前项 + 目录路径。
+///
+/// 同步命令、纯读盘：`list` 与 `read_bundles` 都是微秒级，几十个文件而已，
+/// 不需要 `async`（同步 command 跑主线程）。
+///
+/// 家目录非法时**如实报错**，不静默回落到 `web` —— 设置页此刻就是排障入口，
+/// 把"家目录填错了"伪装成"只有一个 web"会让人找错方向。
+#[tauri::command]
+pub fn list_profiles(app: AppHandle) -> Result<ProfileListReport, String> {
+    let cfg = crate::config::load(&app);
+    let home = crate::config::validate_home_dir(&cfg.dsh_home_dir)?;
+    let dir = std::path::PathBuf::from(&home).join("profiles");
+    let active = crate::config::active_profile(&cfg.profile);
+    let profiles = list(&dir)
+        .into_iter()
+        .map(|p| {
+            let bundle_count = read_bundles(&dir.join(&p.name).join("package.json")).len();
+            ProfileListItem {
+                active: p.name == active,
+                name: p.name,
+                has_web_app: p.has_web_app,
+                bundle_count,
+            }
+        })
+        .collect();
+    Ok(ProfileListReport {
+        profiles,
+        active,
+        profiles_dir: dir.display().to_string(),
+    })
+}
+
+/// 打开 `<家目录>\profiles`（托盘与设置页共用）。
+///
+/// 托盘路径保持「失败只记日志、不弹窗」的老纪律（见调用点）；设置页有 toast，
+/// 所以这里把错误如实交出去，由调用方决定怎么显示。
+///
+/// 同步命令（跑主线程）：`create_dir_all` 与 `Command::spawn` 都是微秒级、不等待。
+///
+/// 放在 `profiles.rs` 而不是 `lib.rs` 的 crate 根：Tauri 2 的 `#[tauri::command]`
+/// 会把 `__cmd__<name>` 宏 `pub use` 回定义所在模块，而 crate 根上它会与自己的
+/// `macro_rules!` 定义撞名（E0255: reimported name）。现有命令全在子模块里，同理。
+#[tauri::command]
+pub fn open_profiles_dir(app: AppHandle) -> Result<(), String> {
+    let cfg = crate::config::load(&app);
+    let dir = std::path::PathBuf::from(crate::config::validate_home_dir(&cfg.dsh_home_dir)?)
+        .join("profiles");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("创建 profiles 目录失败：{}（{e}）", dir.display()))?;
+    std::process::Command::new("explorer")
+        .arg(dir.as_os_str())
+        .spawn()
+        .map_err(|e| format!("打开 Profile 目录失败：{e}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -529,5 +609,45 @@ mod tests {
         std::fs::write(&ok, r#"{"dsh":{"profile":{"bundles":["a","b"]}}}"#).unwrap();
         assert_eq!(read_bundles(&ok), vec!["a".to_string(), "b".to_string()]);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // ---------- P3：设置页契约（字段名一改，JS 只会静默拿到 undefined） ----------
+
+    #[test]
+    fn profile_list_item_json_shape_is_stable() {
+        let item = ProfileListItem {
+            name: "dev".to_string(),
+            has_web_app: true,
+            active: false,
+            bundle_count: 3,
+        };
+        let j = serde_json::to_value(&item).unwrap();
+        for k in ["name", "has_web_app", "active", "bundle_count"] {
+            assert!(j.get(k).is_some(), "缺少字段 {k}：{j}");
+        }
+        assert_eq!(j["name"], "dev");
+        assert_eq!(j["has_web_app"], true);
+        assert_eq!(j["active"], false);
+        assert_eq!(j["bundle_count"], 3);
+    }
+
+    #[test]
+    fn profile_list_report_json_shape_is_stable() {
+        let report = ProfileListReport {
+            profiles: vec![ProfileListItem {
+                name: "web".to_string(),
+                has_web_app: true,
+                active: true,
+                bundle_count: 16,
+            }],
+            active: "web".to_string(),
+            profiles_dir: r"D:\DSH\Home\profiles".to_string(),
+        };
+        let j = serde_json::to_value(&report).unwrap();
+        for k in ["profiles", "active", "profiles_dir"] {
+            assert!(j.get(k).is_some(), "缺少字段 {k}：{j}");
+        }
+        assert_eq!(j["profiles"].as_array().map(|a| a.len()), Some(1));
+        assert_eq!(j["active"], "web");
     }
 }

@@ -169,6 +169,8 @@
           <div class="field">
             <span id="profile-state-line" class="hint"></span>
             <div class="row left">
+              <button id="btn-profile-new" class="btn small" data-i18n="btn_profile_new">新建…</button>
+              <button id="btn-profile-archive" class="btn small" data-i18n="btn_profile_archive">归档…</button>
               <button id="btn-profile-open-dir" class="btn small" data-i18n="btn_profile_open_dir">打开目录</button>
             </div>
           </div>
@@ -810,6 +812,45 @@
       <div class="modal-actions">
         <button id="btn-restart-cancel" class="btn" data-i18n="restart_btn_cancel">取消</button>
         <button id="btn-restart-go" class="btn primary" data-i18n="restart_btn_go">仍要重启</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新建 Profile：只填名字，模板固定 web（本壳要的是带 Web 界面的 profile）。
+       两个弹窗都必须加进 main.js 的 MODALS 数组，否则会被内嵌的 DSH 子 webview 盖住。
+       取消按钮复用已有的 btn_cancel，不新造同义 key。 -->
+  <div id="profile-new-modal" class="modal hidden">
+    <div class="modal-box narrow">
+      <div class="modal-title" data-i18n="profile_new_title">新建 Profile</div>
+      <div class="modal-body">
+        <label class="field">
+          <span data-i18n="profile_new_name">名称（小写字母、数字、- 和 _；2–40 个字符）</span>
+          <input id="profile-new-name" type="text" spellcheck="false" placeholder="work" />
+        </label>
+        <div class="hint" data-i18n="profile_new_hint">从内置 web 模板初始化：只有基础插件，装什么由你之后决定。</div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-profile-new-cancel" class="btn" data-i18n="btn_cancel">取消</button>
+        <button id="btn-profile-new-ok" class="btn primary" data-i18n="btn_profile_new_ok">新建</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 归档：选一个非当前的 profile 改名归档（不是删除），下面显示它将变成什么名字。 -->
+  <div id="profile-archive-modal" class="modal hidden">
+    <div class="modal-box narrow">
+      <div class="modal-title" data-i18n="profile_archive_title">归档 Profile</div>
+      <div class="modal-body">
+        <label class="field">
+          <span data-i18n="profile_archive_pick">要归档的 Profile</span>
+          <select id="profile-archive-select"></select>
+        </label>
+        <div class="hint" data-i18n="profile_archive_hint">归档只是把目录改名成 .archived-…（同盘重命名，原子）；改回原名即可恢复，不会删除任何文件。</div>
+        <div class="hint" id="profile-archive-result"></div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-profile-archive-cancel" class="btn" data-i18n="btn_cancel">取消</button>
+        <button id="btn-profile-archive-ok" class="btn primary" data-i18n="btn_profile_archive_ok">归档</button>
       </div>
     </div>
   </div>

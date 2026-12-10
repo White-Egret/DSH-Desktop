@@ -91,6 +91,9 @@ pub fn run(launched_by_autostart: bool) {
             // Profile：托盘与设置页共用的两条命令（切换 / 列表）
             profiles::switch_profile,
             profiles::list_profiles,
+            // P4：新建与归档（归档只改名，绝不硬删）
+            profiles::create_profile,
+            profiles::archive_profile,
             // 设置页「打开目录」与托盘共用；托盘路径把错误转成日志
             profiles::open_profiles_dir,
             process::connect_existing,
@@ -287,6 +290,15 @@ pub fn run(launched_by_autostart: bool) {
                                 }
                             });
                         }
+                        // 新建 Profile：窗口可能藏在托盘，先唤回，再让前端开设置页 + 新建框。
+                        // 两个 DOM 操作都在渲染端，后端只负责把「用户要新建」这个意图送过去。
+                        "profile_new" => {
+                            let a = app_handle.clone();
+                            tauri::async_runtime::spawn(async move {
+                                show_main_window(&a);
+                                let _ = a.emit("profile-create-prompt", ());
+                            });
+                        }
                         "profile_open_dir" => {
                             let a = app_handle.clone();
                             tauri::async_runtime::spawn(async move {
@@ -464,10 +476,14 @@ fn build_tray_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<ta
             .build(app)?;
         sub = sub.item(&item);
     }
+    // 新建走前端模态框（要填名字），所以这里只发事件、不直接调命令
+    let new_item = MenuItemBuilder::new(i18n::t("tray_profile_new"))
+        .id("profile_new")
+        .build(app)?;
     let open_dir = MenuItemBuilder::new(i18n::t("tray_profile_open_dir"))
         .id("profile_open_dir")
         .build(app)?;
-    let submenu = sub.separator().item(&open_dir).build()?;
+    let submenu = sub.separator().item(&new_item).item(&open_dir).build()?;
 
     MenuBuilder::new(app)
         .item(&show)

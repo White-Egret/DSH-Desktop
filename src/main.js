@@ -231,7 +231,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- 模态框（打开时隐藏内嵌 DSH webview，避免其盖住弹窗） ----------
 
-const MODALS = ['settings-modal', 'manage-modal', 'log-modal', 'update-modal', 'safe-modal', 'safe-verify-modal', 'uninstall-modal', 'uninstall-pnpm-modal', 'exit-confirm-modal', 'restart-confirm-modal'];
+const MODALS = ['settings-modal', 'manage-modal', 'log-modal', 'update-modal', 'safe-modal', 'safe-verify-modal', 'uninstall-modal', 'uninstall-pnpm-modal', 'exit-confirm-modal', 'restart-confirm-modal', 'profile-new-modal', 'profile-archive-modal'];
 
 function anyModalOpen() {
   return MODALS.some((m) => !$(m).classList.contains('hidden'));
@@ -1616,6 +1616,98 @@ async function onProfileChange() {
   }
 }
 
+// ---------- 设置页：新建与归档（P4） ----------
+//
+// 归档 = 改名，绝不硬删；新建只从内置 web 模板初始化。两条安全边界都在后端
+// （create_profile 预检「目录已存在」，archive_profile 拒绝当前项与内置模板），
+// 前端只负责收集输入与如实显示结果。
+
+/// 新建框：清空输入 → 打开 → 聚焦（回车即提交，见接线处）。
+function openProfileNewModal() {
+  const input = $('profile-new-name');
+  if (input) input.value = '';
+  showModal('profile-new-modal');
+  if (input) input.focus();
+}
+
+async function submitProfileNew() {
+  const ok = $('btn-profile-new-ok');
+  // 请求在飞时按钮是禁用的，但**回车不经过按钮** —— 不挡这一下就会并发跑第二个
+  // `dsh --dump-config` 子进程（最长 120 秒），第二个多半撞在「目录已存在」上。
+  if (ok.disabled) return;
+  const name = $('profile-new-name').value.trim();
+  if (!name) {
+    toast(t('profile_new_name_required'), true);
+    return;
+  }
+  ok.disabled = true;
+  try {
+    await invoke('create_profile', { name });
+    hideModal('profile-new-modal');
+    toast(t('toast_profile_created', name));
+  } catch (e) {
+    // 失败**不关弹窗**：用户改个名字就能再试，不必重新打开
+    toast(String(e), true);
+  } finally {
+    ok.disabled = false;
+    await refreshProfileSelect();
+  }
+}
+
+/// 归档框：先问后端哪些能归档（判据只在后端有一份）。
+/// 一个都没有就只提示、不开弹窗 —— 开一个空下拉的框只会让人以为功能坏了。
+async function openProfileArchiveModal() {
+  let report;
+  try {
+    report = await invoke('list_profiles');
+  } catch (e) {
+    toast(String(e), true);
+    return;
+  }
+  const items = report.profiles.filter((p) => p.can_archive);
+  if (!items.length) {
+    toast(t('profile_archive_none'), true);
+    return;
+  }
+  const sel = $('profile-archive-select');
+  sel.textContent = '';
+  for (const p of items) {
+    const opt = document.createElement('option');
+    opt.value = p.name;
+    opt.textContent = p.has_web_app
+      ? t('profile_option', p.name, p.bundle_count)
+      : t('profile_option_no_web', p.name);
+    sel.append(opt);
+  }
+  $('profile-archive-result').textContent = '';
+  showModal('profile-archive-modal');
+}
+
+async function submitProfileArchive() {
+  const ok = $('btn-profile-archive-ok');
+  if (ok.disabled) return; // 同 submitProfileNew：别让重入跑第二次改名
+  const name = $('profile-archive-select').value;
+  if (!name) return;
+  ok.disabled = true;
+  try {
+    const to = await invoke('archive_profile', { name });
+    $('profile-archive-result').textContent = t('profile_archived_to', to);
+    toast(t('toast_profile_archived', name));
+    await refreshProfileSelect();
+    // 归档完可能已经没有可归档的了：把框关掉，别留一个空下拉
+    const left = (await invoke('list_profiles')).profiles.filter((p) => p.can_archive);
+    if (!left.length) hideModal('profile-archive-modal');
+    else {
+      const opt = $('profile-archive-select').querySelector(`option[value="${CSS.escape(name)}"]`);
+      if (opt) opt.remove();
+    }
+  } catch (e) {
+    toast(String(e), true);
+  } finally {
+    ok.disabled = false;
+  }
+}
+
 // ---------- 事件监听 + 初始化 ----------
 
 async function init() {
@@ -1632,6 +1724,11 @@ async function init() {
   // 托盘发起的切换失败：窗口已被后端唤回，这里只需要把原因摆到人眼前。
   // toast 现在会临时让出内嵌页（见 toast()），所以 DSH 在跑时也看得见。
   await listen('profile-switch-failed', (e) => toast(String(e.payload), true));
+  // 托盘「新建 Profile…」：后端已把窗口唤回，这里把设置页与新建框一起打开。
+  await listen('profile-create-prompt', () => {
+    if ($('settings-modal').classList.contains('hidden')) openSettings();
+    openProfileNewModal();
+  });
   await listen('setup-status', (e) => onSetupStatus(e.payload));
   await listen('setup-result', (e) => onSetupResult(e.payload));
   // 首选项「Python 安装」的逐行输出（pip 的实时输出；由后端 spawn_log_reader 转发）
@@ -1860,6 +1957,23 @@ function applyLanguage(lang) {
     }).catch(() => {});
     // Profile 下拉的选项文案与状态行都是动态拼的、不挂 data-i18n，applyDom 管不到
     refreshProfileSelect();
+    // 归档弹窗的选项文案同样是动态拼的：开着就按新语言重画一次（保留当前选中项）
+    if (!$('profile-archive-modal').classList.contains('hidden')) {
+      const sel = $('profile-archive-select');
+      const keep = sel.value;
+      invoke('list_profiles').then((report) => {
+        sel.textContent = '';
+        for (const p of report.profiles.filter((x) => x.can_archive)) {
+          const opt = document.createElement('option');
+          opt.value = p.name;
+          opt.textContent = p.has_web_app
+            ? t('profile_option', p.name, p.bundle_count)
+            : t('profile_option_no_web', p.name);
+          if (p.name === keep) opt.selected = true;
+          sel.append(opt);
+        }
+      }).catch(() => {});
+    }
   }
   // 「Node.js，pnpm与DSH」块的版本行与安装/卸载切换同理：整行由动态文案拼成、
   // 按钮显隐由检测结果决定，都不挂 data-i18n —— 切语言后按缓存重绘；
@@ -4452,6 +4566,17 @@ function bindUI() {
   // Profile 下拉：选中即切换（不经过「保存」）；「打开目录」走与托盘同一个后端命令。
   $('set-profile').onchange = () => onProfileChange();
   $('btn-profile-open-dir').onclick = () => invoke('open_profiles_dir').catch((e) => toast(String(e), true));
+  // 新建 / 归档（P4）
+  $('btn-profile-new').onclick = () => openProfileNewModal();
+  $('btn-profile-new-cancel').onclick = () => hideModal('profile-new-modal');
+  $('btn-profile-new-ok').onclick = () => submitProfileNew();
+  // 回车 = 点「新建」：这类输入框的默认期待，成本一行
+  $('profile-new-name').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') submitProfileNew();
+  });
+  $('btn-profile-archive').onclick = () => openProfileArchiveModal();
+  $('btn-profile-archive-cancel').onclick = () => hideModal('profile-archive-modal');
+  $('btn-profile-archive-ok').onclick = () => submitProfileArchive();
   $('btn-close-log').onclick = () => hideModal('log-modal');
   $('btn-clear-log').onclick = () => { logBody.innerHTML = ''; };
   $('btn-cancel-update').onclick = () => hideModal('update-modal');

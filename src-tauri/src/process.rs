@@ -1303,8 +1303,65 @@ pub(crate) fn run_cmd_capture(
     }
 }
 
-// ---------- DSH Webview（内嵌在主窗口工具栏下方） ----------
+/// 跑一条命令，**丢弃 stdout**、只收 stderr，并可注入环境变量。
+///
+/// 为什么不能复用 `run_cmd_capture`：它只在子进程退出后才读管道，而
+/// `dsh --dump-config` 实测输出 34,640 字节 —— 管道写满时子进程会阻塞、
+/// 最后以「超时」收场，错误还会指向错误的方向。这份 dump 我们一个字都不需要，
+/// 直接 `Stdio::null()` 最省事。
+///
+/// 环境变量是必需的：`dsh` 用 `DSH_HOME` 决定 profile 建到哪个家目录；
+/// 不显式注入就只能靠「启动器进程恰好继承了 HKCU\Environment 里的值」，GUI 首启时不一定成立。
+///
+/// 与 `run_cmd_capture` 一样对 py_bridge / profiles 可见（`pub(crate)`）。
+/// **不要**顺手去改 `run_cmd_capture` 本身 —— 它还有十几个调用点要读 stdout。
+pub(crate) fn run_cmd_quiet_in(
+    program: &str,
+    args: &[String],
+    cwd: &str,
+    envs: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<(bool, String), String> {
+    let mut cmd = command_for(program, args)?;
+    if !cwd.is_empty() {
+        cmd.current_dir(cwd);
+    }
+    apply_no_window(&mut cmd);
+    // 同 run_cmd_capture：显式补全 PATH，否则 .cmd 脚本里的裸 `node` 会找不到。
+    cmd.env("PATH", detect::child_path_for(&[program]));
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    // stdout 直接丢给操作系统丢弃，stderr 留着读失败原因
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| i18n::fmt("err_cmd_spawn", &[&program.to_string(), &e.to_string()]))?;
+    let mut stderr = child.stderr.take();
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let err_text = decode_console_output(&drain_pipe(&mut stderr));
+                return Ok((status.success(), err_text));
+            }
+            Ok(None) => {
+                if started.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = drain_pipe(&mut stderr);
+                    let _ = child.wait();
+                    return Err(i18n::fmt("err_cmd_timeout", &[&timeout.as_secs()]));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(i18n::fmt("err_cmd_wait", &[&e.to_string()])),
+        }
+    }
+}
 
+// ---------- DSH Webview（内嵌在主窗口工具栏下方） ----------
 // ---------- 工具栏模式与内容区几何（固定显示 / 自动隐藏） ----------
 //
 // 内嵌的 DSH 页面是一个**原生子 webview**（label="dsh"），它盖在 launcher 页面之上，

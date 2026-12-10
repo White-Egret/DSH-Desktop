@@ -250,6 +250,9 @@ pub fn t(key: &str) -> &'static str {
         "tray_profile" => if en { "Profile" } else { "Profile" },
         "tray_profile_no_web" => if en { " (no web UI)" } else { "（无 Web 界面）" },
         "tray_profile_open_dir" => if en { "Open profiles folder" } else { "打开 Profile 目录" },
+        // 托盘菜单在 Rust 侧构造（build_tray_menu），所以这条必须在 i18n.rs，
+        // 只放前端词典会让菜单项显示成未知 key 标记。
+        "tray_profile_new" => if en { "New profile…" } else { "新建 Profile…" },
         "err_profile_missing" => if en { "Profile \"{0}\" does not exist ({1} not found)" } else { "Profile「{0}」不存在（找不到 {1}）" },
         "err_profile_not_web" => if en { "Profile \"{0}\" has no web UI and cannot be used as the everyday profile" } else { "Profile「{0}」没有 Web 界面，不能作为日常 Profile 启动" },
         "err_profile_switch_busy" => if en { "DSH is \"{0}\" right now; wait until it settles before switching profile" } else { "DSH 当前状态为「{0}」，请等它稳定后再切换 Profile" },
@@ -261,6 +264,18 @@ pub fn t(key: &str) -> &'static str {
         "log_profile_switch_noop" => if en { "[launcher] Profile is already \"{0}\"; nothing to switch" } else { "[launcher] Profile 已经是「{0}」，无需切换" },
         "log_profile_switch_cancelled" => if en { "[launcher] Profile switch cancelled by the user (config and process untouched)" } else { "[launcher] 用户取消了 Profile 切换（配置与进程均未改动）" },
         "log_profile_switch_deferred" => if en { "[launcher] Profile recorded as \"{0}\"; DSH is not running, so it applies at the next start" } else { "[launcher] Profile 已记为「{0}」，DSH 当前未在运行，下次启动生效" },
+        // ---------- Profile 新建与归档（P4） ----------
+        "err_profile_exists" => if en { "Profile \"{0}\" already exists" } else { "Profile「{0}」已存在" },
+        "err_profile_no_dsh" => if en { "Cannot find the dsh command; cannot create a profile" } else { "找不到 dsh 命令，无法新建 Profile" },
+        "err_profile_create_fail" => if en { "Failed to create the profile: {0}" } else { "新建 Profile 失败：{0}" },
+        "err_profile_new_uppercase" => if en { "Profile names must be lowercase (Windows filenames are case-insensitive)" } else { "Profile 名只能用小写（Windows 文件名不分大小写）" },
+        "err_profile_new_shipped" => if en { "\"{0}\" is a built-in template name and cannot be a custom profile" } else { "「{0}」是内置模板名，不能作为新建目标" },
+        "err_profile_new_reserved" => if en { "\"{0}\" is reserved for backup/rescue use" } else { "「{0}」是灾备/救援等用途的保留名" },
+        "err_profile_archive_active" => if en { "\"{0}\" is the active profile; switch away before archiving it" } else { "「{0}」是当前 Profile，不能归档；先切到别的 Profile" },
+        "err_profile_archive_shipped" => if en { "\"{0}\" is a built-in template and cannot be archived" } else { "「{0}」是内置模板，不能归档" },
+        "err_profile_archive_fail" => if en { "Failed to archive: {0}" } else { "归档失败：{0}" },
+        "log_profile_created" => if en { "[launcher] Profile created: {0}" } else { "[launcher] Profile 已新建：{0}" },
+        "log_profile_archived" => if en { "[launcher] Profile archived: {0} → {1}" } else { "[launcher] Profile 已归档：{0} → {1}" },
 
         // ---------- 首次运行引导：Node.js ----------
         "err_setup_busy" => if en { "A guided setup task is already running" } else { "已有引导安装任务正在进行" },

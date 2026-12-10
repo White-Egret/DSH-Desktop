@@ -82,6 +82,95 @@ pub fn validate_boot_name(name: &str) -> Result<(), NameError> {
     Ok(())
 }
 
+/// 新建时的额外拒因。启动名允许的，这里不一定允许。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewNameError {
+    /// 继承自 `validate_boot_name` 的全部拒因
+    Boot(NameError),
+    /// 内置模板名（`web`/`headless`/`acp`/`sdk`/`sdk-minimal`）—— DSH 拒绝把它当新建目标
+    ShippedTemplate,
+    /// 生态保留名（`backup`/`rescue`/`reserve`/`dsh-tui`）—— 灾备/救援/独立运行时/TUI
+    /// 实例占用的名字（`dsh-profile-lab` 的 guards.js 把这一组和内置模板一起硬拒）
+    EcosystemReserved,
+    /// 含大写字母 —— Windows 文件系统不分大小写，`MyDev` 与 `mydev` 是同一个目录，
+    /// 列表里却会出现两条
+    Uppercase,
+}
+
+impl std::fmt::Display for NewNameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let tag = match self {
+            NewNameError::Boot(e) => return write!(f, "boot {e}"),
+            NewNameError::ShippedTemplate => "shipped template name",
+            NewNameError::EcosystemReserved => "reserved name",
+            NewNameError::Uppercase => "uppercase",
+        };
+        write!(f, "{tag}")
+    }
+}
+
+/// DSH 自带的五个内置模板名。它们**能启动、能切换**，但 DSH 拒绝作为新建目标
+/// （`initializeProfileFromDefault` 报 `names shipped profile … cannot be a custom profile target`）。
+pub const SHIPPED_TEMPLATES: [&str; 5] =
+    ["web", "headless", "acp", "sdk", "sdk-minimal"];
+
+/// 生态保留名：灾备 / 救援 / 独立运行时 / TUI 实例占用。
+/// 我们**只限制新建与归档**，启动校验放行（真有这些 profile 也该能切过去）。
+pub const ECOSYSTEM_RESERVED: [&str; 4] = ["backup", "rescue", "reserve", "dsh-tui"];
+
+/// 新建用的严格名校验。比 `validate_boot_name` 多三条拒因，每条对应一个真实的坑。
+///
+/// 判据顺序：`validate_boot_name` → 内置模板名 → 生态保留名 → 大写。
+///
+/// 为什么把「内置模板名」排在「大写」之前：用户输入 `Web` 时，最要紧的事实是
+/// 「这是内置模板、根本不能当新建目标」——只告诉他「必须小写」会让他改成 `web`
+/// 再撞一次墙。同理 `Backup` 该先报保留名。
+pub fn validate_new_name(name: &str) -> Result<(), NewNameError> {
+    validate_boot_name(name).map_err(NewNameError::Boot)?;
+    if SHIPPED_TEMPLATES.iter().any(|t| name.eq_ignore_ascii_case(t)) {
+        return Err(NewNameError::ShippedTemplate);
+    }
+    if ECOSYSTEM_RESERVED.iter().any(|t| name.eq_ignore_ascii_case(t)) {
+        return Err(NewNameError::EcosystemReserved);
+    }
+    if name.chars().any(|c| c.is_ascii_uppercase()) {
+        return Err(NewNameError::Uppercase);
+    }
+    Ok(())
+}
+
+/// 这个 profile 名能不能归档（P4 的「归档」按钮判据，与 `archive_profile` 的闸门同源）。
+///
+/// 内置模板不能归档：`web` 是 DSH 的默认 profile，归档它之后 DSH 会自己重建一个空的，
+/// 用户的所有 web 插件看起来就"没了"。当前 profile 也不能归档（配置会指向不存在的目录）。
+pub fn can_archive_name(name: &str, active: &str) -> bool {
+    !SHIPPED_TEMPLATES.iter().any(|t| name.eq_ignore_ascii_case(t)) && name != active
+}
+
+/// 归档目标路径：`.archived-<name>-<ts>`，同名时追加 `-2`、`-3`……
+///
+/// 抽成纯函数（`exists` 由调用方注入）是为了能单测撞名逻辑 —— 同一秒内点两次归档
+/// 是真实会发生的（第一次失败后立刻重试）。
+pub(crate) fn archive_path_for(
+    profiles_dir: &std::path::Path,
+    name: &str,
+    ts: &str,
+    exists: impl Fn(&std::path::Path) -> bool,
+) -> std::path::PathBuf {
+    let first = profiles_dir.join(format!(".archived-{name}-{ts}"));
+    if !exists(&first) {
+        return first;
+    }
+    let mut n = 2u32;
+    loop {
+        let candidate = profiles_dir.join(format!(".archived-{name}-{ts}-{n}"));
+        if !exists(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
 /// 能出页面的 app bundle。
 const WEB_APP: &str = "@deepseek-ai/dsh-web-app";
 /// 其余四个 app bundle（`dsh-official-bundles` 的 `PROFILE_TEMPLATES` 里除 web 外的全部）。
@@ -335,6 +424,11 @@ pub struct ProfileListItem {
     pub active: bool,
     /// bundle 数量（`read_bundles` 的长度），设置页用来提示"这个 profile 装了多少插件"
     pub bundle_count: usize,
+    /// 能否归档：不是当前项、不是内置模板名、目录存在。前端据此决定「归档」下拉里放不放它。
+    ///
+    /// 判据放后端（唯一事实来源），别让前端自己拼规则 —— 前端拼出来的那份迟早和
+    /// `archive_profile` 的闸门漂移。
+    pub can_archive: bool,
 }
 
 #[derive(Serialize)]
@@ -367,9 +461,10 @@ pub fn list_profiles(app: AppHandle) -> Result<ProfileListReport, String> {
             let bundle_count = read_bundles(&dir.join(&p.name).join("package.json")).len();
             ProfileListItem {
                 active: p.name == active,
-                name: p.name,
+                name: p.name.clone(),
                 has_web_app: p.has_web_app,
                 bundle_count,
+                can_archive: can_archive_name(&p.name, &active),
             }
         })
         .collect();
@@ -402,6 +497,175 @@ pub fn open_profiles_dir(app: AppHandle) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("打开 Profile 目录失败：{e}"))?;
     Ok(())
+}
+
+/// 新建一个 profile：从内置 `web` 模板初始化，**不启动**。
+///
+/// DSH 没有 `profile create`。官方支持的「只建不跑」入口是
+/// `dsh --profile <name> --from-default-profile web --dump-config` ——
+/// 它会走 `prepareProfile → initializeProfileFromDefault → initProfile`，
+/// 把 package.json / cordis.patch.yml / pnpm-workspace.yaml / cordis.yml 写出来，
+/// 然后打印组合结果并退出（不监听端口、不留进程）。
+///
+/// **每一步失败都不能留下半成品**：`dir.exists()` 的预检尤其关键 —— DSH 的
+/// `initializeProfileFromDefault` 遇到同名目录会**整体替换**（先 rename 到 previous 再删），
+/// 少这一句就是一次手滑毁掉一个真 profile。
+///
+/// 命令是 `async` 的：它跑一个最长 120 秒的子进程，同步命令会被放在主线程上，
+/// 整个窗口冻结 2 分钟。
+#[tauri::command]
+pub async fn create_profile(app: AppHandle, name: String) -> Result<ProfileListItem, String> {
+    // ① 严格名校验：每条拒因映射到一条能照着做的文案
+    if let Err(e) = validate_new_name(&name) {
+        return Err(match e {
+            // 保留名 `desktop` 走这条：boot 的 Reserved 就是它，文案够直白
+            NewNameError::Boot(boot) => i18n::fmt("err_profile_bad", &[&boot.to_string()]),
+            NewNameError::ShippedTemplate => {
+                i18n::fmt("err_profile_new_shipped", &[&name.to_string()])
+            }
+            NewNameError::EcosystemReserved => {
+                i18n::fmt("err_profile_new_reserved", &[&name.to_string()])
+            }
+            NewNameError::Uppercase => i18n::t("err_profile_new_uppercase").to_string(),
+        });
+    }
+
+    // ②③ 家目录 + 「目录已存在」预检（绝不能省，见函数头）
+    let cfg = crate::config::load(&app);
+    let home = crate::config::validate_home_dir(&cfg.dsh_home_dir)?;
+    let dir = std::path::PathBuf::from(&home).join("profiles").join(&name);
+    if dir.exists() {
+        return Err(i18n::fmt("err_profile_exists", &[&name]));
+    }
+
+    // ④⑤ 拼命令：`dsh --profile <name> --from-default-profile web --dump-config`
+    let Some((program, mut args)) = crate::py_bridge::dsh_argv(&app) else {
+        return Err(i18n::t("err_profile_no_dsh").to_string());
+    };
+    args.extend(
+        [
+            "--profile".to_string(),
+            name.clone(),
+            "--from-default-profile".to_string(),
+            "web".to_string(),
+            "--dump-config".to_string(),
+        ]
+        .into_iter(),
+    );
+
+    // ⑥ 跑它。stdout 必须丢弃（34 KB 的 dump 会把管道写满、子进程阻塞、最后报超时，
+    //    而错误信息会指向完全错误的方向），DSH_HOME 必须显式注入。
+    let cwd = crate::config::cwd_of_home(&home)?;
+    let (ok, stderr) = process::run_cmd_quiet_in(
+        &program,
+        &args,
+        &cwd,
+        &[("DSH_HOME", home.as_str())],
+        std::time::Duration::from_secs(120),
+    )?;
+    if !ok {
+        // stderr 尾部几行就是原因（DSH 的错误都在那里）；不再套第二层文案
+        return Err(i18n::fmt("err_profile_create_fail", &[&tail_lines(&stderr, 6)]));
+    }
+
+    // ⑦ 校验产物。不删目录 —— 留下现场让人查，废弃的目录用归档收走。
+    let pkg = dir.join("package.json");
+    if !pkg.is_file() {
+        return Err(i18n::fmt(
+            "err_profile_create_fail",
+            &[&format!("命令成功但没有 {}", pkg.display())],
+        ));
+    }
+    let bundles = read_bundles(&pkg);
+    if !is_web_capable(&bundles) {
+        return Err(i18n::fmt(
+            "err_profile_create_fail",
+            &[&format!("{} 没有 Web 界面（目录保留，可自行归档）", dir.display())],
+        ));
+    }
+
+    // ⑧ 把桌面端的语言/外观写进新 profile（best-effort）。
+    //    不写的话切过去之后 DSH 界面会回到它自己的默认值 —— 新 profile 的
+    //    cordis.patch.yml 只是空模板，不含 locale / ui-theme 条目。
+    let _ = crate::config::sync_dsh_locale(&home, &name, &cfg.language);
+    let _ = crate::config::sync_dsh_theme(&home, &name, &cfg.appearance);
+
+    // ⑨ 托盘与下拉都要看到它
+    crate::rebuild_tray(&app);
+    process::log_launcher(&app, &i18n::fmt("log_profile_created", &[&name]));
+    Ok(ProfileListItem {
+        bundle_count: bundles.len(),
+        active: false,
+        can_archive: true,
+        has_web_app: true,
+        name,
+    })
+}
+
+/// 归档一个 profile：`profiles\<name>` → `profiles\.archived-<name>-<YYYYMMDD-HHMMSS>`。
+///
+/// 删除的替代品：**改名，绝不硬删**。一个 profile 目录里装着用户装过的全部插件和
+/// 可能被手改过很多次的 `cordis.patch.yml`；而"回收站"在本项目里没有现成实现
+/// （`Cargo.toml` 只有 `windows-sys`，没有 recycle-bin crate）。
+///
+/// 同盘 `std::fs::rename` 是原子的；`.` 前缀让 `list()` 自动跳过它，于是托盘与下拉里
+/// 立刻消失。想恢复就把名字改回来。
+///
+/// **不递归删 `node_modules`、不跟随 junction** —— 改名根本不进入目录，天然安全。
+/// （`profiles\<name>\node_modules` 可能含指回安装目录的 junction，任何递归删除
+/// 都是灾难；这也是本项目在别处守了很久的同一条纪律。）
+#[tauri::command]
+pub fn archive_profile(app: AppHandle, name: String) -> Result<String, String> {
+    // 归档目标必须先是能启动的名字（宽判据即可）；`desktop` 会被它一并挡住
+    if let Err(e) = validate_boot_name(&name) {
+        return Err(i18n::fmt("err_profile_bad", &[&e.to_string()]));
+    }
+    let cfg = crate::config::load(&app);
+    let home = crate::config::validate_home_dir(&cfg.dsh_home_dir)?;
+    let profiles_dir = std::path::PathBuf::from(&home).join("profiles");
+    let dir = profiles_dir.join(&name);
+    let active = crate::config::active_profile(&cfg.profile);
+
+    // 归档正在跑的 profile 会让配置指向一个不存在的目录，下次启动静默回落 web
+    if name == active {
+        return Err(i18n::fmt("err_profile_archive_active", &[&name]));
+    }
+    // 内置模板不能归档（`web` 被归档后 DSH 会重建一个空的，用户的插件看起来就没了）
+    if SHIPPED_TEMPLATES.iter().any(|t| name.eq_ignore_ascii_case(t)) {
+        return Err(i18n::fmt("err_profile_archive_shipped", &[&name]));
+    }
+    if !dir.is_dir() {
+        return Err(i18n::fmt(
+            "err_profile_missing",
+            &[&name, &dir.display().to_string()],
+        ));
+    }
+
+    let ts = crate::safe::local_timestamp_compact();
+    let archive = archive_path_for(&profiles_dir, &name, &ts, |p| p.exists());
+    std::fs::rename(&dir, &archive).map_err(|e| {
+        i18n::fmt(
+            "err_profile_archive_fail",
+            &[&format!("{} → {}（{e}）", dir.display(), archive.display())],
+        )
+    })?;
+
+    crate::rebuild_tray(&app);
+    let to = archive.to_string_lossy().to_string();
+    process::log_launcher(&app, &i18n::fmt("log_profile_archived", &[&name, &to]));
+    Ok(to)
+}
+
+/// 取文本尾部 n 行并用 " / " 连成一行（子进程的 stderr 尾部就是失败原因）。
+fn tail_lines(text: &str, n: usize) -> String {
+    let kept: Vec<&str> = text
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty())
+        .rev()
+        .take(n)
+        .collect();
+    kept.iter().rev().map(|l| format!("{l}")).collect::<Vec<_>>().join(" / ")
 }
 
 #[cfg(test)]
@@ -620,6 +884,7 @@ mod tests {
             has_web_app: true,
             active: false,
             bundle_count: 3,
+            can_archive: true,
         };
         let j = serde_json::to_value(&item).unwrap();
         for k in ["name", "has_web_app", "active", "bundle_count"] {
@@ -639,6 +904,7 @@ mod tests {
                 has_web_app: true,
                 active: true,
                 bundle_count: 16,
+                can_archive: false,
             }],
             active: "web".to_string(),
             profiles_dir: r"D:\DSH\Home\profiles".to_string(),
@@ -649,5 +915,123 @@ mod tests {
         }
         assert_eq!(j["profiles"].as_array().map(|a| a.len()), Some(1));
         assert_eq!(j["active"], "web");
+    }
+
+    /// P4 新增的 `can_archive`：前端归档下拉直接读它，字段名对不上就是空列表。
+    #[test]
+    fn profile_list_item_exposes_can_archive() {
+        let item = ProfileListItem {
+            name: "dev".to_string(),
+            has_web_app: true,
+            active: false,
+            bundle_count: 3,
+            can_archive: true,
+        };
+        let j = serde_json::to_value(&item).unwrap();
+        assert_eq!(j["can_archive"], true);
+        for k in ["name", "has_web_app", "active", "bundle_count", "can_archive"] {
+            assert!(j.get(k).is_some(), "缺少字段 {k}：{j}");
+        }
+    }
+
+    // ---------- P4：严格新建名校验 ----------
+
+    /// 内置模板名**能启动但不能新建**（DSH 的 initializeProfileFromDefault 直接拒绝）。
+    /// `Web` 也必须落到这一条而不是「大写」—— 用户改成小写还是会撞墙。
+    #[test]
+    fn new_name_rejects_shipped_templates() {
+        for n in ["web", "Web", "headless", "acp", "sdk", "sdk-minimal", "SDK-MINIMAL"] {
+            assert_eq!(
+                validate_new_name(n),
+                Err(NewNameError::ShippedTemplate),
+                "{n} 应判为内置模板名"
+            );
+        }
+    }
+
+    #[test]
+    fn new_name_rejects_ecosystem_reserved() {
+        for n in ["backup", "rescue", "reserve", "dsh-tui", "Backup"] {
+            assert_eq!(
+                validate_new_name(n),
+                Err(NewNameError::EcosystemReserved),
+                "{n} 应判为生态保留名"
+            );
+        }
+    }
+
+    /// 大写只在**不是模板名/保留名**时才报 —— 否则那条信息没用。
+    #[test]
+    fn new_name_rejects_uppercase() {
+        assert_eq!(validate_new_name("MyDev"), Err(NewNameError::Uppercase));
+        assert_eq!(validate_new_name("Dev"), Err(NewNameError::Uppercase));
+    }
+
+    /// 启动校验的拒因原样透传（`Boot(...)`），保留名 `desktop` 也走这条。
+    #[test]
+    fn new_name_inherits_boot_rejections() {
+        assert_eq!(
+            validate_new_name("desktop"),
+            Err(NewNameError::Boot(NameError::Reserved))
+        );
+        assert_eq!(
+            validate_new_name("a/b"),
+            Err(NewNameError::Boot(NameError::PathLike))
+        );
+        assert_eq!(
+            validate_new_name(""),
+            Err(NewNameError::Boot(NameError::Empty))
+        );
+        assert_eq!(
+            validate_new_name("a b"),
+            Err(NewNameError::Boot(NameError::BadChar))
+        );
+    }
+
+    #[test]
+    fn new_name_accepts_ordinary_lowercase() {
+        for n in ["dev", "work-2", "a_b", "minimal"] {
+            assert_eq!(validate_new_name(n), Ok(()), "{n} 应可新建");
+        }
+    }
+
+    /// 归档名撞名时追加 -2、-3（同一秒内重试归档是真实场景）。
+    #[test]
+    fn archive_path_appends_suffix_on_conflict() {
+        let dir = std::path::Path::new(r"D:\DSH\Home\profiles");
+        let ts = "20261209-153000";
+        // 没有冲突 → 原始名
+        let first = archive_path_for(dir, "dev", ts, |_| false);
+        assert_eq!(first.file_name().unwrap(), ".archived-dev-20261209-153000");
+        // 第一个被占 → -2；-2 也被占 → -3
+        let used = std::cell::RefCell::new(vec![first.clone()]);
+        let second = archive_path_for(dir, "dev", ts, |p| used.borrow().contains(&p.to_path_buf()));
+        assert_eq!(second.file_name().unwrap(), ".archived-dev-20261209-153000-2");
+        used.borrow_mut().push(second.clone());
+        let third = archive_path_for(dir, "dev", ts, |p| used.borrow().contains(&p.to_path_buf()));
+        assert_eq!(third.file_name().unwrap(), ".archived-dev-20261209-153000-3");
+        // 始终落在同一个父目录（同盘 rename 的前提）
+        assert_eq!(third.parent().unwrap(), dir);
+    }
+
+    /// 归档判据：当前项与内置模板都不能归档。
+    #[test]
+    fn can_archive_excludes_active_and_templates() {
+        assert!(!can_archive_name("web", "web"), "当前项不能归档");
+        assert!(!can_archive_name("web", "dev"), "内置模板不能归档");
+        assert!(!can_archive_name("headless", "dev"), "内置模板不能归档");
+        assert!(can_archive_name("devdemo", "web"), "普通 profile 可以归档");
+    }
+
+    /// 回归：归档产生的 `.archived-*` 必须被 `list()` 跳过 —— 否则托盘与下拉里
+    /// 会出现一个已经「不存在」的 profile。
+    #[test]
+    fn list_skips_archived_entries() {
+        let root = scratch_profiles("archived");
+        make_profile(&root, "web", &[WEB_APP]);
+        make_profile(&root, ".archived-devdemo-20261209-153000", &[WEB_APP]);
+        let names: Vec<String> = list(&root).into_iter().map(|e| e.name).collect();
+        assert_eq!(names, vec!["web".to_string()], "归档项不该出现在列表里");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

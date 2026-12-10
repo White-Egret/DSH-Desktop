@@ -268,8 +268,10 @@ pub fn safe_home_dir() -> Result<String, String> {
 
 /// 归档目录名的时间戳（YYYYMMDD-HHMMSS）。Windows 用本地时间（对用户更直观），
 /// 其他平台回退 UTC（复用 logger 的 civil 算法，不引入时间库依赖）。
+///
+/// `pub(crate)`：profiles.rs 的归档名共用这一个时间戳格式，两处归档长得一样。
 #[cfg(windows)]
-fn local_timestamp_compact() -> String {
+pub(crate) fn local_timestamp_compact() -> String {
     unsafe {
         let mut st: windows_sys::Win32::Foundation::SYSTEMTIME = std::mem::zeroed();
         windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut st);

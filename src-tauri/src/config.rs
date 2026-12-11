@@ -1525,10 +1525,23 @@ fn upsert_patch_entry(content: &str, id: &str, name: &str, pref: &str) -> String
         }
         None => {
             // 条目不存在：文件末尾追加（全新文件附一行说明头）
-            for l in &lines {
+            //
+            // ⚠ DSH 建**空** patch 层时写的是一行 `[]`（空数组占位）。那一行不是
+            // 「没有内容」，它是「有一个空数组」——直接在它后面追加条目会得到
+            // `[]` + `- id: …`，顶层就不再是一个合法 YAML 数组了，DSH 会整个拒收：
+            //   Error: failed to parse overlay …/cordis.patch.yml:
+            //          YAMLException: end of the stream or a document separator is expected
+            // （真机实证，2026-12-11：新建 profile 后 DSH 起不来就是这个原因。）
+            // 所以追加前先把那个占位行去掉，让文件回到「只有注释头」的状态。
+            let body: Vec<&str> = lines
+                .iter()
+                .copied()
+                .filter(|l| l.trim() != "[]")
+                .collect();
+            for l in &body {
                 out.push((*l).to_string());
             }
-            if content.trim().is_empty() {
+            if body.iter().all(|l| l.trim().is_empty()) {
                 out.push(
                     "# 由 DSH Desktop 写入：本 profile 的 locale / ui-theme 偏好；其余条目请交给 DSH 自己的设置页维护。"
                         .to_string(),
@@ -2479,6 +2492,44 @@ mod tests {
             "覆写后不得残留旧值：\n{text}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// DSH 建**空** patch 层时写的是一行 `[]`。在它后面追加条目会得到
+    /// `[]` + `- id: …`，顶层不再是合法 YAML 数组，DSH 直接拒收整个文件：
+    ///   Error: failed to parse overlay …/cordis.patch.yml:
+    ///          YAMLException: end of the stream or a document separator is expected
+    /// （真机实证 2026-12-11：P4 新建的 profile 因为这个起不来。）
+    /// 所以追加时必须先剥掉那个占位行。
+    #[test]
+    fn empty_array_placeholder_is_removed_before_appending() {
+        let src = "# Your patch layer for this dsh profile, applied after every bundle layer:\n# a top-level YAML array of loader patch entries (id-targeted config\n# overrides, disables, and insert lists; `!!js` expressions allowed).\n[]\n";
+        let out = upsert_patch_entry(src, "locale", "@deepseek-ai/dsh-client-locale", "zh");
+        assert!(
+            !out.lines().any(|l| l.trim() == "[]"),
+            "占位的 [] 必须被去掉，否则 YAML 解析失败：\n{out}"
+        );
+        assert!(out.contains("- id: locale"), "条目必须写进去：\n{out}");
+        assert!(out.contains("preference: zh"), "preference 必须写对：\n{out}");
+        // 顶层必须只剩一个数组：注释行之后第一个非空行就是数组项
+        let first_item = out
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with('#'))
+            .unwrap_or("");
+        assert!(
+            first_item.starts_with("- id:"),
+            "第一个非注释非空行必须是数组项，实际: {first_item}\n{out}"
+        );
+    }
+
+    /// 同上，但文件里**已有真实条目**时不能误伤（`[]` 只在它单独出现时才剥）。
+    #[test]
+    fn existing_entries_are_not_disturbed_by_the_placeholder_fix() {
+        let src = "# head\n- id: ui-theme\n  config:\n    preference: light\n";
+        let out = upsert_patch_entry(src, "locale", "@deepseek-ai/dsh-client-locale", "zh");
+        assert!(out.contains("- id: ui-theme"), "既有条目必须保留：\n{out}");
+        assert!(out.contains("preference: light"), "既有 preference 不能被改：\n{out}");
+        assert!(out.contains("- id: locale"), "新条目必须追加：\n{out}");
     }
 
     // ---------- 引导安装 Node.js 的自定义安装目录 ----------

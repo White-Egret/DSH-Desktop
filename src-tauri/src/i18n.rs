@@ -629,9 +629,9 @@ pub fn t(key: &str) -> &'static str {
         "office_elevate_no_result" => if en { "The elevated script finished without writing back a result — it may not have run at all. Check whether the change actually took effect (e.g. is the folder gone?), then retry or clean up manually." } else { "提权脚本执行完毕但没有写回结果（可能根本没运行）。请先核实改动是否实际生效（例如目标目录是否已被移除），再重试或手动清理。" },
         // 启动前置注册（start_internal → register_pending_office_before_start）的状态行
         "status_office_registering" => if en { "Registering the OnlyOffice plugin before DSH starts (a few seconds)…" } else { "启动 DSH 前先注册 OnlyOffice 插件（几秒钟）…" },
-        // 记忆/知识库插件的启动前置注册（register_pending_kb_before_start）。
+        // 记忆，技能与工具插件的启动前置注册（register_pending_kb_before_start）。
         // 与 office 那条同一时刻、同一理由：在 spawn 之前注册才能「一次重启生效」。
-        "status_kb_registering" => if en { "Registering the memory & knowledge-base plugins before DSH starts (a few seconds)…" } else { "启动 DSH 前先注册记忆与知识库插件（几秒钟）…" },
+        "status_kb_registering" => if en { "Registering the memory, skills & tools plugins before DSH starts (a few seconds)…" } else { "启动 DSH 前先注册记忆，技能与工具插件（几秒钟）…" },
         "office_install_fail" => if en { "The OnlyOffice installer exited with code {0}." } else { "OnlyOffice 安装器退出码 {0}。" },
         "office_install_verify_fail" => if en { "The installer finished, but no OnlyOffice installation was detected afterwards." } else { "安装器已退出，但没有检测到 OnlyOffice 安装。" },
         "office_step_config" => if en { "Merging Document Server config (JWT + private-IP allowlist) and restarting services... a second UAC prompt will appear - click Yes." } else { "正在合并 Document Server 配置（JWT + 私网放行）并重启服务…（会再弹一次 UAC 授权，要点「是」）" },
@@ -676,7 +676,7 @@ pub fn t(key: &str) -> &'static str {
         "setup_office_result_line" => if en { "[setup] Office setup {0}: {1}" } else { "[setup] OnlyOffice 安装任务{0}：{1}" },
         "setup_office_panicked" => if en { "The OnlyOffice setup task terminated abnormally (see desktop.log)." } else { "OnlyOffice 安装任务异常终止（详情见 desktop.log）。" },
 
-        // ---------- 记忆，技能与知识库（dsh-kb + dsh-memory2skill，kb.rs） ----------
+        // ---------- 记忆，技能与工具（dsh-tool-search + dsh-memory2skill，kb.rs） ----------
         // 状态行：两个包各有一句短语，合并成一行由后端拼（前端只显示、不拼句子）
         "kb_not_installed" => if en { "not installed" } else { "未安装" },
         "kb_needs_release" => if en { "Registered, but the bundled files were removed; they are re-released automatically the next time DSH starts." } else { "已注册进 profile，但随程序分发的安装包被清掉了，下次进入 DSH 会自动补释放。" },
@@ -686,22 +686,22 @@ pub fn t(key: &str) -> &'static str {
         "kb_registered_pending" => if en { "Registered into profile \"{0}\"; the tools appear after DSH restarts." } else { "已注册进 profile「{0}」，进入 DSH 后生效" },
         "kb_active" => if en { "Registered into profile \"{0}\"" } else { "已注册进 profile「{0}」" },
         // 合并状态行的四种主组合 + 逐包点名（部分失败必须点得出是哪一个）
-        "kb_msg_both_ready" => if en { "Memory and knowledge base are ready (profile \"{0}\"): restart DSH to load the kb_* and memory2skill_* tools." } else { "记忆与知识库已就绪（profile「{0}」）：重启 DSH 后 AI 即可调用 kb_* 与 memory2skill_* 工具。" },
+        "kb_msg_both_ready" => if en { "Memory, skills and tools are ready (profile \"{0}\"): restart DSH to load the tool_search and memory2skill_* tools." } else { "记忆，技能与工具已就绪（profile「{0}」）：重启 DSH 后 AI 即可调用 tool_search 与 memory2skill_* 工具。" },
         // 当前运行的 DSH 已在注册之后启动过（判据见 kb_status_blocking）：工具真的在，
         // 不再提重启（用户反馈 2026-11-18：重启后还见「重启后生效」会以为没生效）
-        "kb_msg_both_ready_live" => if en { "Memory and knowledge base are ready (profile \"{0}\"): the kb_* and memory2skill_* tools are callable." } else { "记忆与知识库已就绪（profile「{0}」）：可调用 kb_* 与 memory2skill_* 工具。" },
+        "kb_msg_both_ready_live" => if en { "Memory, skills and tools are ready (profile \"{0}\"): the tool_search and memory2skill_* tools are callable." } else { "记忆，技能与工具已就绪（profile「{0}」）：可调用 tool_search 与 memory2skill_* 工具。" },
         "kb_msg_pending_activate" => if en { "Written to profile \"{0}\"; it takes effect the next time DSH starts." } else { "已写入（profile「{0}」），进入 DSH 后生效。" },
-        "kb_msg_kb_only" => if en { "Knowledge base ready (profile \"{0}\"); the memory & skills layer is not installed." } else { "知识库已就绪（profile「{0}」）；记忆与技能层未安装。" },
-        "kb_msg_memory_only" => if en { "Memory layer ready; the knowledge base is not installed (profile \"{0}\")." } else { "记忆层已就绪；知识库未安装（profile「{0}」）。" },
+        "kb_msg_kb_only" => if en { "Tool search ready (profile \"{0}\"); the memory & skills layer is not installed." } else { "工具层已就绪（profile「{0}」）；记忆与技能层未安装。" },
+        "kb_msg_memory_only" => if en { "Memory layer ready; the tool-search layer is not installed (profile \"{0}\")." } else { "记忆层已就绪；工具层未安装（profile「{0}」）。" },
         "kb_msg_none" => if en { "Not installed" } else { "未安装" },
         // 异常 / 部分失败的兜底行：按包名各说一句（{0}{2} 是包名，{1}{3} 是各自状态）
         "kb_msg_each" => if en { "{0}: {1}; {2}: {3}" } else { "{0}：{1}；{2}：{3}" },
         // 安装 / 卸载 / 自愈的过程文案
-        "kb_released" => if en { "[setup] Released the plugin packages to {0}" } else { "[setup] 已把安装包（dsh-kb / dsh-memory2skill）释放到 {0}" },
+        "kb_released" => if en { "[setup] Released the plugin packages to {0}" } else { "[setup] 已把安装包（dsh-tool-search / dsh-memory2skill）释放到 {0}" },
         "kb_registered" => if en { "[setup] {0} registered into profile \"{1}\"" } else { "[setup] {0} 已注册进 profile「{1}」" },
         "kb_register_fail" => if en { "[setup] Failed to register {0}: {1}. It will be retried the next time DSH starts." } else { "[setup] 注册 {0} 失败：{1}。将在下次进入 DSH 时自动重试。" },
         "kb_deferred" => if en { "DSH is running: both plugins were written and will be registered automatically the next time DSH starts (profile \"{0}\")." } else { "DSH 正在运行：已写入，两个插件将在下次进入 DSH 时自动注册（profile「{0}」）。" },
-        "kb_install_done" => if en { "Memory, skills and knowledge base installed (profile \"{0}\"). Restart DSH to load the tools." } else { "记忆，技能与知识库已装好（profile「{0}」）。重启 DSH 后 AI 即可调用。" },
+        "kb_install_done" => if en { "Memory, skills and tools installed (profile \"{0}\"). Restart DSH to load the tools." } else { "记忆，技能与工具已装好（profile「{0}」）。重启 DSH 后 AI 即可调用。" },
         "kb_activate_done" => if en { "[kb] Registered on DSH entry: {0} (profile \"{1}\")" } else { "[kb] 进入 DSH 时补注册完成：{0}（profile「{1}」）" },
         "kb_removed" => if en { "{0} removed from profile \"{1}\"" } else { "已从 profile「{1}」移除 {0}" },
         "kb_remove_fail" => if en { "Could not remove {0} from profile \"{1}\": {2}" } else { "从 profile「{1}」移除 {0} 失败：{2}" },
@@ -717,8 +717,8 @@ pub fn t(key: &str) -> &'static str {
         "kb_no_dsh" => if en { "No usable dsh command found ({0}); the plugins could not be registered." } else { "找不到可用的 dsh 命令（{0}），无法注册插件。" },
         "kb_missing_tgz" => if en { "The packaged file is missing: {0}" } else { "随程序分发的安装包文件缺失：{0}" },
         "kb_unknown_pkg" => if en { "Unknown plugin package: {0}" } else { "未知的插件包名：{0}" },
-        "setup_kb_result_line" => if en { "[setup] Memory/knowledge-base task {0}: {1}" } else { "[setup] 记忆与知识库安装任务{0}：{1}" },
-        "setup_kb_panicked" => if en { "The memory/knowledge-base task terminated abnormally (see desktop.log)." } else { "记忆与知识库安装任务异常终止（详情见 desktop.log）。" },
+        "setup_kb_result_line" => if en { "[setup] Memory/skills/tools task {0}: {1}" } else { "[setup] 记忆，技能与工具安装任务{0}：{1}" },
+        "setup_kb_panicked" => if en { "The memory/skills/tools task terminated abnormally (see desktop.log)." } else { "记忆，技能与工具安装任务异常终止（详情见 desktop.log）。" },
 
         // ---------- 安全模式（独立纯净家目录 %USERPROFILE%\.dsh-safe，端口 3081） ----------
         // 门禁 / 预检

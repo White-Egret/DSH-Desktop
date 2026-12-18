@@ -1,4 +1,4 @@
-// DSH-Desktop —— 「记忆，技能与知识库」安装块：dsh-kb（知识层）+ dsh-memory2skill（记忆/技能层）
+// DSH-Desktop —— 「记忆，技能与工具」安装块：dsh-tool-search（工具层）+ dsh-memory2skill（记忆/技能层）
 //
 // 模板是 `office.rs`（装/卸一个 bundle + 后端合成一行状态），**不是** `py_bridge.rs`
 // —— 后者刻意只有只读的 `bridge_status`、没有安装命令（见 lib.rs 里那段注释）。
@@ -13,7 +13,7 @@
 //
 // 这个块的增量价值只有三件（DSH 侧边栏「插件」页与 plugin_manager 已经能做
 // 全部单包操作，还带预检 / 取消 / 重试 / 脚本审批）：一次装两个包、tgz 随
-// Desktop 分发（用户不用去找路径）、一行用「记忆/技能/知识库」人话写的合并状态。
+// Desktop 分发（用户不用去找路径）、一行用「记忆/技能/工具」人话写的合并状态。
 // 所以这里**不**重实现 inspect 失败分类、安装源探测、脚本审批 —— 那些用宿主的。
 //
 // 状态判定的可行性边界（已核实，方案 8.6 的原设想做不到 CLI 化）：
@@ -44,28 +44,28 @@ use crate::process::{self, AppState, SetupResult};
 
 // ---------- 模块级常量 ----------
 
-/// 知识层（主功能）与记忆/技能层（增强）在 profile 里的包名。
+/// 工具层（主功能）与记忆/技能层（增强）在 profile 里的包名。
 /// 都是**不带 scope 的裸名**：`bundle_registered_named` 按 `/` 拆路径段，
-/// 裸名同样成立（落点 `<profile>/node_modules/dsh-kb/package.json`）。
-const KB_PKG: &str = "dsh-kb";
+/// 裸名同样成立（落点 `<profile>/node_modules/dsh-tool-search/package.json`）。
+const KB_PKG: &str = "dsh-tool-search";
 const MEMORY_PKG: &str = "dsh-memory2skill";
 
 /// 两个成品 tgz 的文件名（带版本号；升级 = 换 resources 里的文件 + 改这两行
 /// + 改下面 include_bytes! 的路径，三处必须一起改，有单测守住）
-const KB_TGZ: &str = "dsh-kb-0.4.2.tgz";
-const MEMORY_TGZ: &str = "dsh-memory2skill-0.6.0.tgz";
+const KB_TGZ: &str = "dsh-tool-search-0.1.0.tgz";
+const MEMORY_TGZ: &str = "dsh-memory2skill-0.9.0.tgz";
 
 /// 释放进 `<应用配置目录>\kb-bundle\` 的两个包（与 `resources/kb-bundle/` 一一对应）。
 /// 少一条就等于那个插件永远装不上，构建期就会报路径错。
 const KB_BUNDLE_FILES: &[(&str, &[u8])] = &[
-    (KB_TGZ, include_bytes!("../resources/kb-bundle/dsh-kb-0.4.2.tgz")),
+    (KB_TGZ, include_bytes!("../resources/kb-bundle/dsh-tool-search-0.1.0.tgz")),
     (
         MEMORY_TGZ,
-        include_bytes!("../resources/kb-bundle/dsh-memory2skill-0.6.0.tgz"),
+        include_bytes!("../resources/kb-bundle/dsh-memory2skill-0.9.0.tgz"),
     ),
 ];
 
-/// 安装/注册的**顺序**：知识层在前（主功能），记忆层在后（增强）。
+/// 安装/注册的**顺序**：工具层在前（主功能），记忆层在后（增强）。
 /// 状态文案的主次、以及「先保住能用的那半边」都跟着这个顺序走。
 const KB_PACKAGES: [(&str, &str); 2] = [(KB_PKG, KB_TGZ), (MEMORY_PKG, MEMORY_TGZ)];
 
@@ -315,11 +315,11 @@ pub fn kb_merged_message(
 
 // ---------- 状态（kb_status 命令：只读，绝无副作用） ----------
 
-/// 「记忆，技能与知识库」块的状态。`message` 是后端按当前语言拼好的合并人话，
+/// 「记忆，技能与工具」块的状态。`message` 是后端按当前语言拼好的合并人话，
 /// 前端只显示、不拼句子（判定条件只有一处定义）。
 #[derive(Clone, Serialize)]
 pub struct KbStatus {
-    /// 知识层 dsh-kb 的 phase（KbPhase 的字符串形态）
+    /// 工具层 dsh-tool-search 的 phase（KbPhase 的字符串形态）
     pub kb_phase: String,
     /// 记忆/技能层 dsh-memory2skill 的 phase
     pub memory_phase: String,
@@ -672,7 +672,7 @@ fn kb_install_blocking(app: &AppHandle) -> Result<String, String> {
 
     let mut failures: Vec<String> = Vec::new();
     for (pkg, _) in KB_PACKAGES.iter() {
-        // 知识层失败也继续装记忆层：两个包功能独立，装上半边总比没半边，
+        // 工具层失败也继续装记忆层：两个包功能独立，装上半边总比没半边，
         // 但**绝不**因为「装成了一个」就把整体报成成功（下面按 failures 定性）。
         if let Err(e) = register_with_pending(app, &profile, pkg, &bun) {
             failures.push(e);
@@ -940,23 +940,23 @@ mod tests {
     #[test]
     fn partial_install_names_the_missing_layer() {
         zh();
-        // 知识层装上了、记忆层没有
+        // 工具层装上了、记忆层没有
         let only_kb =
             kb_merged_message(KbPhase::Active, false, KbPhase::NotInstalled, false, Some("web"), true);
         assert!(only_kb.contains("记忆与技能层未安装"), "该点名记忆层：{only_kb}");
-        assert!(!only_kb.contains("记忆与知识库已就绪"), "不得笼统报就绪：{only_kb}");
-        // 反向：记忆层装上了、知识层没有（异常组合，照样如实报）
+        assert!(!only_kb.contains("记忆，技能与工具已就绪"), "不得笼统报就绪：{only_kb}");
+        // 反向：记忆层装上了、工具层没有（异常组合，照样如实报）
         let only_mem =
             kb_merged_message(KbPhase::NotInstalled, false, KbPhase::Active, false, Some("web"), true);
-        assert!(only_mem.contains("知识库未安装"), "该点名知识层：{only_mem}");
-        assert!(!only_mem.contains("记忆与知识库已就绪"), "不得笼统报就绪：{only_mem}");
+        assert!(only_mem.contains("工具层未安装"), "该点名工具层：{only_mem}");
+        assert!(!only_mem.contains("记忆，技能与工具已就绪"), "不得笼统报就绪：{only_mem}");
     }
 
     #[test]
     fn merged_message_four_combos() {
         zh();
         let both = kb_merged_message(KbPhase::Active, false, KbPhase::Active, false, Some("web"), true);
-        assert!(both.contains("记忆与知识库已就绪"), "实际：{both}");
+        assert!(both.contains("记忆，技能与工具已就绪"), "实际：{both}");
         let none =
             kb_merged_message(KbPhase::NotInstalled, false, KbPhase::NotInstalled, false, None, true);
         assert_eq!(none, "未安装");
@@ -984,7 +984,7 @@ mod tests {
         assert!(pending_restart.contains("重启 DSH 后"), "未加载该说重启：{pending_restart}");
         let live =
             kb_merged_message(KbPhase::Active, false, KbPhase::Active, false, Some("web"), true);
-        assert!(live.contains("可调用 kb_*"), "已加载该说可调用：{live}");
+        assert!(live.contains("可调用 tool_search"), "已加载该说可调用：{live}");
         assert!(!live.contains("重启"), "已生效还提重启就是误导：{live}");
     }
 
@@ -993,19 +993,19 @@ mod tests {
     fn merged_message_keeps_honest_wording_for_pending_active() {
         zh();
         let s = kb_merged_message(KbPhase::Active, true, KbPhase::Active, true, Some("web"), false);
-        assert!(!s.contains("记忆与知识库已就绪"), "pending 未清不得报整体就绪：{s}");
+        assert!(!s.contains("记忆，技能与工具已就绪"), "pending 未清不得报整体就绪：{s}");
         assert!(s.contains("已注册进 profile"), "实际：{s}");
         // 兜底行按**包名**各说一句，两个都要出现
-        assert!(s.contains("dsh-kb") && s.contains("dsh-memory2skill"), "两个包都要点名：{s}");
+        assert!(s.contains("dsh-tool-search") && s.contains("dsh-memory2skill"), "两个包都要点名：{s}");
         // 半边已注册、半边 pending 也没清：同样逐包点名，不合并成一句好话
         let mix = kb_merged_message(KbPhase::Active, true, KbPhase::NotInstalled, false, Some("web"), false);
         assert!(mix.contains("未安装"), "实际：{mix}");
-        assert!(mix.contains("dsh-kb") && mix.contains("dsh-memory2skill"), "实际：{mix}");
-        assert!(!mix.contains("记忆与知识库已就绪"), "实际：{mix}");
+        assert!(mix.contains("dsh-tool-search") && mix.contains("dsh-memory2skill"), "实际：{mix}");
+        assert!(!mix.contains("记忆，技能与工具已就绪"), "实际：{mix}");
         // NeedsRelease（profile 里有、tgz 被清过）也走逐包点名
         let needs = kb_merged_message(KbPhase::NeedsRelease, false, KbPhase::Active, false, Some("web"), true);
-        assert!(needs.contains("dsh-kb"), "实际：{needs}");
-        assert!(!needs.contains("记忆与知识库已就绪"), "实际：{needs}");
+        assert!(needs.contains("dsh-tool-search"), "实际：{needs}");
+        assert!(!needs.contains("记忆，技能与工具已就绪"), "实际：{needs}");
     }
 
     #[test]
@@ -1023,11 +1023,11 @@ mod tests {
     }
 
     #[test]
-    fn install_order_is_knowledge_first() {
-        // 知识层是主功能，必须排第一（状态文案的主次跟着它）
+    fn install_order_is_tools_first() {
+        // 工具层是主功能，必须排第一（状态文案的主次跟着它）
         assert_eq!(KB_PACKAGES[0].0, KB_PKG);
         assert_eq!(KB_PACKAGES[1].0, MEMORY_PKG);
-        assert_eq!(KB_PKG, "dsh-kb");
+        assert_eq!(KB_PKG, "dsh-tool-search");
         assert_eq!(MEMORY_PKG, "dsh-memory2skill");
     }
 
@@ -1036,7 +1036,7 @@ mod tests {
     fn pending_list_shape_and_partial_clear() {
         let list = vec![KB_PKG.to_string(), MEMORY_PKG.to_string()];
         let text = list.join(",");
-        assert_eq!(text, "dsh-kb,dsh-memory2skill");
+        assert_eq!(text, "dsh-tool-search,dsh-memory2skill");
         let back: Vec<String> = text
             .split(',')
             .map(|s| s.trim().to_string())
@@ -1059,7 +1059,7 @@ mod tests {
 
     #[test]
     fn bundle_dir_and_release_are_idempotent() {
-        let base = std::env::temp_dir().join(format!("dsh-kb-test-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("dsh-tool-search-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let bun = bundle_dir(&base);
         assert_eq!(bun, base.join(BUNDLE_DIR_NAME));
@@ -1095,7 +1095,7 @@ mod tests {
     /// （这条守的是「卸载 = 真的卸载」，不是目录外观干净与否。）
     #[test]
     fn locked_dir_stops_self_heal_by_emptying_it() {
-        let base = std::env::temp_dir().join(format!("dsh-kb-lock-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("dsh-tool-search-lock-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let bun = bundle_dir(&base);
         release_bundles(&bun).unwrap();
@@ -1115,7 +1115,7 @@ mod tests {
     fn stale_cleanup_keeps_non_empty_dir() {
         // 这条只验判据本身（非空 = 有效的安装包，不动）：
         // cleanup_stale_kb_dirs 需要 AppHandle，这里复用它读的同一个条件
-        let base = std::env::temp_dir().join(format!("dsh-kb-stale-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("dsh-tool-search-stale-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         std::fs::write(base.join("keep.txt"), b"x").unwrap();

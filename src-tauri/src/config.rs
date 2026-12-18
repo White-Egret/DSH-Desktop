@@ -174,8 +174,8 @@ pub struct Config {
     /// save_config 的「缺字段沿用磁盘值」兜底 + activate_pending 自愈三选一，
     /// 否则任何一次「load → 整体写回」都会把它当未知键抹掉（详见那个字段的注释）。
     pub office_bridge_pending: String,
-    /// 「记忆，技能与知识库」（dsh-kb + dsh-memory2skill）的待注册标记。
-    /// 值是**还差注册的包名**逗号列表：`"dsh-kb,dsh-memory2skill"` / `"dsh-memory2skill"` /
+    /// 「记忆，技能与工具」（dsh-tool-search + dsh-memory2skill）的待注册标记。
+    /// 值是**还差注册的包名**逗号列表：`"dsh-tool-search,dsh-memory2skill"` / `"dsh-memory2skill"` /
     /// `""`（空 = 没有 pending）。用列表而不是一个布尔，是为了支持**部分失败**：
     /// 只装成一个时，pending 里只剩没装上的那一个，下次进入 DSH 只重试它。
     ///
@@ -2184,10 +2184,10 @@ mod tests {
         let back: Config = serde_json::from_str(&text).expect("deserialize Config");
         assert_eq!(back.kb_pending, "dsh-memory2skill", "pending 必须在整体写盘往返中存活");
         // 两个都没装上的形状
-        c.kb_pending = "dsh-kb,dsh-memory2skill".to_string();
+        c.kb_pending = "dsh-tool-search,dsh-memory2skill".to_string();
         let back2: Config =
             serde_json::from_str(&serde_json::to_string(&c).unwrap()).expect("roundtrip 2");
-        assert_eq!(back2.kb_pending, "dsh-kb,dsh-memory2skill");
+        assert_eq!(back2.kb_pending, "dsh-tool-search,dsh-memory2skill");
     }
 
     #[test]

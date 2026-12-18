@@ -80,7 +80,7 @@ function check(rs, resSub, pattern, note, extRe = /\.(py|json|yml|js)$/) {
     );
     process.exit(1);
   }
-  // kb-bundle 嵌的是两个成品 tgz（知识层 + 记忆/技能层），少一条就是少装一个插件
+  // kb-bundle 嵌的是两个成品 tgz（工具层 + 记忆/技能层），少一条就是少装一个插件
   if (kbHits.length !== 2) {
     console.log(
       `FAIL 自测：kb.rs 的 include_bytes! 声明数不对（${kbHits.length}，应为 2）` +
@@ -104,7 +104,7 @@ const b = check(
   /include_str!\("\.\.\/resources\/py-bridge-bundle\/([\w.\-]+)"\)/g,
   'bundle 注册文件',
 );
-// 「记忆，技能与知识库」嵌的是**成品 tgz**（不跑 npm pack），所以这条比对尤其要紧：
+// 「记忆，技能与工具」嵌的是**成品 tgz**（不跑 npm pack），所以这条比对尤其要紧：
 // 换新版安装包 = 往 resources/kb-bundle 丢新 tgz + 改 kb.rs 的 include_bytes! 路径。
 // 只丢文件不改声明时，**编译照样通过**、装出来的 Desktop 会继续安装旧版本，而且没有任何
 // 报错 —— 正是本文件头注说的第二个静默失效方向，只有「比对声明与磁盘」能提前拦住。

@@ -499,7 +499,7 @@ pub(crate) fn set_status(app: &AppHandle, status: &str, message: Option<String>)
                     &format!("[office-bridge] activate_pending panicked: {detail}"),
                 );
             }
-            // 记忆，技能与知识库（dsh-kb + dsh-memory2skill）走同一扇门，但**单独
+            // 记忆，技能与工具（dsh-tool-search + dsh-memory2skill）走同一扇门，但**单独
             // 包一层 catch_unwind**：上面那条链里 office 一旦 panic，跳过它就没有
             // 人接手了 —— 两条链各自兜底，一个插件的安装失败不该带走另一个的自愈。
             let kb_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -2068,7 +2068,7 @@ where
     }
 }
 
-/// 启动前把「记忆，技能与知识库」两个插件的 pending 注册做掉（start_internal 里的
+/// 启动前把「记忆，技能与工具」两个插件的 pending 注册做掉（start_internal 里的
 /// 调用点有完整注释）。结构逐段镜像 `register_pending_office_before_start`：
 /// 判标记 → 显示进度 → panic 兜底跑注册 → 成功补一条 UI 日志、失败只落盘。
 ///
@@ -2212,7 +2212,7 @@ pub(crate) fn start_internal(app: &AppHandle) -> Result<(), String> {
     // 行显示进度；失败只记日志，绝不阻断启动（下次启动再试）。
     register_pending_office_before_start(app);
 
-    // ---- 记忆，技能与知识库（dsh-kb + dsh-memory2skill）：同一窗口、同一理由 ----
+    // ---- 记忆，技能与工具（dsh-tool-search + dsh-memory2skill）：同一窗口、同一理由 ----
     // kb 之前没跟上这一步，所以它一直要重启两次才激活（2026-11-20 用户回报）。
     // 两个 wrapper 各自读自己的 pending、各自 catch_unwind：一个失败/panic 不影响
     // 另一个，也不影响启动。running 钩子里的那次调用原样保留 —— pre-boot 是加速，
@@ -3397,7 +3397,7 @@ pub fn save_config(app: AppHandle, config: Config) -> Result<ConfigReport, Strin
     {
         config.office_docserver_url = old_cfg.office_docserver_url.clone();
     }
-    // 「记忆，技能与知识库」的待注册标记：同样不是设置页字段（前端提交的那份 Config
+    // 「记忆，技能与工具」的待注册标记：同样不是设置页字段（前端提交的那份 Config
     // 里根本没有它），缺了必须沿用磁盘值 —— 否则用户点一次「保存首选项」，
     // 「等下次进入 DSH 再注册」的标记就被抹掉（真机教训见 Config::kb_pending 注释）。
     if config.kb_pending.trim().is_empty() && !old_cfg.kb_pending.trim().is_empty() {
@@ -10310,9 +10310,9 @@ mod tests {
     #[test]
     fn preboot_kb_runs_once_and_returns_its_line() {
         for pending in [
-            vec!["dsh-kb".to_string()],
+            vec!["dsh-tool-search".to_string()],
             vec!["dsh-memory2skill".to_string()],
-            vec!["dsh-kb".to_string(), "dsh-memory2skill".to_string()],
+            vec!["dsh-tool-search".to_string(), "dsh-memory2skill".to_string()],
         ] {
             let mut calls = 0;
             let outcome = preboot_kb(&pending, || {
@@ -10330,7 +10330,7 @@ mod tests {
     #[test]
     fn preboot_kb_contains_panic_instead_of_blocking_startup() {
         let payload = std::panic::catch_unwind(|| {
-            preboot_kb(&["dsh-kb".to_string()], || panic!("模拟注册链路 panic"))
+            preboot_kb(&["dsh-tool-search".to_string()], || panic!("模拟注册链路 panic"))
         });
         // preboot_kb 自己把 panic 吃了，所以外层 catch_unwind 应当拿到 Ok
         let outcome = payload.expect("preboot_kb 必须内部捕获 panic，不能让它冒到调用方");

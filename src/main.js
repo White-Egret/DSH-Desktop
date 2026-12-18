@@ -1111,7 +1111,7 @@ function onStatus(p) {
     // 只在弹窗**可见**时才问 —— 关着的时候 openManage() 本来就会拉一次，
     // 没必要为每次启动多起一个 Python 探测进程。
     if (!$('manage-modal').classList.contains('hidden')) refreshPythonStatus();
-    // 同一条理由适用于「记忆，技能与知识库」：kb::activate_pending 也挂在
+    // 同一条理由适用于「记忆，技能与工具」：kb::activate_pending 也挂在
     // set_status("running") 上，此刻可能刚把两个包补注册进 profile。
     if (!$('manage-modal').classList.contains('hidden')) refreshKbStatus();
   }
@@ -1934,7 +1934,7 @@ function applyLanguage(lang) {
   // 切语言后按新词典重绘。注意：那两颗按钮的文案**无论如何**都要重绘（见下），
   // 因为它们不挂 data-i18n，applyDom 管不到。
   if (!$('manage-modal').classList.contains('hidden')) refreshPythonStatus();
-  // 「记忆，技能与知识库」的状态行与那颗按钮同样是动态文案（合并状态由后端按
+  // 「记忆，技能与工具」的状态行与那颗按钮同样是动态文案（合并状态由后端按
   // 当前语言拼好，按钮随 installed 两态切换）：切语言后要重问一次 + 重绘按钮。
   if (!$('manage-modal').classList.contains('hidden')) {
     refreshKbStatus();
@@ -2229,7 +2229,7 @@ function openManage() {
   if (adEl) adEl.classList.add('hidden');
   // OnlyOffice 状态（Document Server / 插件 phase）—— 顺带刷新文档桥接状态行
   refreshOfficeStatus();
-  // 记忆，技能与知识库（dsh-kb + dsh-memory2skill 两个包的合并状态）
+  // 记忆，技能与工具（dsh-tool-search + dsh-memory2skill 两个包的合并状态）
   refreshKbStatus();
   // 一键安装还在后台跑（弹窗曾被关掉）：先把进度区按最后的消息摆回来
   if (manageInstall.active) {
@@ -2662,11 +2662,11 @@ const officeState = { installed: false };
 /// 「清扫残余」按钮只在卸载过一次的会话里露出（§6 的两段式）。
 let officeCleanupOffered = false;
 
-/// 「记忆，技能与知识库」安装任务的会话内状态（与 officeTask 同一分流纪律：
+/// 「记忆，技能与工具」安装任务的会话内状态（与 officeTask 同一分流纪律：
 /// setup-status / setup-result 是全局通道，靠这个标志决定进度落到哪个进度区）。
 const kbTask = { active: false };
 /// 最近一次 kb_status 的快照：按钮两态（安装 ⇄ 卸载）的依据。
-/// 「知识层就绪」即算已装 —— 记忆层缺失是降级，不是不可用。
+/// 「工具层就绪」即算已装 —— 记忆层缺失是降级，不是不可用。
 const kbState = { installed: false };
 
 /// 最近一次 `python_status` 的快照，只给按钮高亮用。
@@ -3210,8 +3210,8 @@ async function refreshOfficeBridgeStatus() {
   // 与 Python 块的 refreshBridgeStatus 形状一致，将来拆分探测时不用改调用点。
 }
 
-// ============ 记忆，技能与知识库（kb.rs） ============
-// 一颗按钮一次装两个插件（dsh-kb 知识层 + dsh-memory2skill 记忆/技能层）。
+// ============ 记忆，技能与工具（kb.rs） ============
+// 一颗按钮一次装两个插件（dsh-tool-search 工具层 + dsh-memory2skill 记忆/技能层）。
 // 与 office / Python 块同一条纪律：**状态文案由后端拼好，前端只显示、不拼句子**
 // （判定条件只有一处定义，避免出现「界面说已激活、其实一个工具都没注册」）。
 // 装/卸共用 setup-status / setup-result 通道，target = "kb"。
@@ -3240,7 +3240,7 @@ async function refreshKbStatus() {
 function renderKbStatus(s) {
   const el = $('kb-status');
   if (!el || !s) return;
-  // 知识层就绪（已注册或已写入待注册）即算「已装」：记忆层缺失是降级，
+  // 工具层就绪（已注册或已写入待注册）即算「已装」：记忆层缺失是降级，
   // 不是整块不可用 —— 按钮该变「卸载…」，而不是让人以为什么都没装。
   kbState.installed = s.kb_phase === 'active' || s.kb_phase === 'pending-activate';
   // message 是后端按当前语言拼好的合并状态行（部分失败会点名是哪一个包）
@@ -4396,7 +4396,7 @@ function setWizProgress(show, text) {
 }
 
 function onSetupStatus(p) {
-  // 首选项的「记忆，技能与知识库」任务在跑时，进度归它（三块共用后端 setup_busy，
+  // 首选项的「记忆，技能与工具」任务在跑时，进度归它（三块共用后端 setup_busy，
   // 同一时刻只有一个任务在跑，所以按 active 标志分流是安全的）
   if (kbTask.active) {
     setKbProgress(true, p.message);
@@ -4433,7 +4433,7 @@ function onSetupStatus(p) {
 }
 
 function onSetupResult(p) {
-  // 「安装/卸载」里发起的记忆/知识库安装/卸载：进度区在本弹窗的 kb-block 里
+  // 「安装/卸载」里发起的记忆/技能/工具安装/卸载：进度区在本弹窗的 kb-block 里
   if (p.target === 'kb') {
     onKbResult(p);
     return;
@@ -4759,7 +4759,7 @@ function bindUI() {
     hideModal('office-uninstall-modal');
     startOfficeUninstall();
   };
-  // 记忆，技能与知识库：一颗按钮装两个插件（装/卸在函数内按 kbState.installed 分派）。
+  // 记忆，技能与工具：一颗按钮装两个插件（装/卸在函数内按 kbState.installed 分派）。
   // 刻意没有第二颗「重新部署」—— 注册失败由进入 DSH 时的自愈链重试（见 kb.rs 头注）。
   $('btn-kb-install').onclick = runKbInstall;
 

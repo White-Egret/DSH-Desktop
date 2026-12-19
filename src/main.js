@@ -4190,13 +4190,13 @@ function nodeVersionUnknown(det) {
 /// 告警文案里的两个版本号：当前版本、最低版本（最低版本来自后端，缺省回落常量）。
 function nodeVersionPair(det) {
   const current = (det && det.node_version ? String(det.node_version) : '').trim() || '?';
-  const min = (det && det.node_min_version ? String(det.node_min_version) : '').trim() || 'v22.19.0';
+  const min = (det && det.node_min_version ? String(det.node_min_version) : '').trim() || 'v24.22.3';
   return [current, min];
 }
 
 // ---------- pnpm 版本下限判定（与 detect.rs 的 PNPM_MIN_VERSION 同源） ----------
 // 本程序对 pnpm 有**硬要求**：必须 ≥ 下限，缺失或低于下限都要先装上 / 更新掉
-// （用户 2026 本轮拍板：pnpm 必须 ≥ 10，低了就必须更新 —— 这也推翻了早先
+// （用户 2026 本轮拍板：pnpm 必须 ≥ 11.26.0，低了就必须更新 —— 这也推翻了早先
 // 「pnpm 缺失不阻断完成」的决定）。阈值仍只写在 Rust 常量里，前端只负责取用与展示。
 
 /// 从检测结果取出 pnpm 的「版本状态」字段（supported / old / unknown），取不到返回 ''。
@@ -4231,7 +4231,7 @@ function pnpmBlocksFinish(det) {
 /// 告警文案里的两个版本号：当前版本、最低版本（最低版本来自后端，缺省回落常量）。
 function pnpmVersionPair(det) {
   const current = (det && det.pnpm_version ? String(det.pnpm_version) : '').trim() || '?';
-  const min = (det && det.pnpm_min_version ? String(det.pnpm_min_version).trim() : '') || 'v10';
+  const min = (det && det.pnpm_min_version ? String(det.pnpm_min_version).trim() : '') || 'v11.26.0';
   return [current, min];
 }
 
@@ -4262,7 +4262,7 @@ function nodeAckValue() {
 function nodeAckConfirmed(det) {
   const ack = nodeAckValue();
   if (!ack) return false;
-  const min = (det && det.node_min_version) ? String(det.node_min_version).trim() : 'v22.19.0';
+  const min = (det && det.node_min_version) ? String(det.node_min_version).trim() : 'v24.22.3';
   return ack.trim() === min.replace(/^v/i, '');
 }
 
@@ -4278,7 +4278,7 @@ function renderWiz() {
       $('wiz-node-flag').textContent = t('wiz_node_flag_old');
       $('wiz-node-flag').className = 'flag warn';
       // 路径列改放「当前 → 最低要求」，一眼看出差在哪
-      $('wiz-node-path').textContent = (v || '?') + ' → ' + (d.node_min_version || 'v22.19.0') + '+';
+      $('wiz-node-path').textContent = (v || '?') + ' → ' + (d.node_min_version || 'v24.22.3') + '+';
     } else if (nodeVersionUnknown(d)) {
       setWizFlag('wiz-node-flag', 'wiz-node-path', false, '');
       $('wiz-node-flag').textContent = t('wiz_node_flag_unknown');
@@ -4316,7 +4316,7 @@ function renderWiz() {
   }
 
   // 「全部就绪」现在**包含 pnpm 达标**：缺 pnpm 或 pnpm 低于下限都不算就绪
-  // （用户 2026 本轮拍板：pnpm 必须 ≥ 10，低了就必须更新）
+  // （用户 2026 本轮拍板：pnpm 必须 ≥ 11.26.0，低了就必须更新）
   const allOK = d.node_found && d.npm_found && d.dsh_found && pnpmOk(d);
 
   // Node 步骤：缺 node/npm 时显示
@@ -4363,7 +4363,7 @@ function renderWiz() {
   if (pnpmCmdEl) pnpmCmdEl.textContent = pnpmInstallCommand(d.npm_path);
 
   // 完成按钮：全部就绪 → 直接进入；有缺失 → 等同「跳过」；
-  // 但 **pnpm 缺失或低于下限时直接拦住**（用户 2026 本轮拍板：pnpm 必须 ≥ 10，
+  // 但 **pnpm 缺失或低于下限时直接拦住**（用户 2026 本轮拍板：pnpm 必须 ≥ 11.26.0，
   // 低了就必须更新 —— 推翻早先「pnpm 缺失不阻断完成」的决定）。
   // 只在「这一步确实可操作」时拦：node/npm 不全时 pnpm 根本装不上，硬拦会把向导
   // 走死（那种机器本来就得先走「安装 Node」那一步）。
@@ -4513,7 +4513,7 @@ async function runNodeLtsInstall() {
 function wizFinish() {
   // 「完成」的**唯一收口**：完成按钮只是一枚 UI，Node / DSH 两步的「跳过，仍要进入」
   // 也调这里 —— 不在这儿挡一次，上面那枚禁用按钮形同虚设
-  // （用户 2026 本轮拍板：pnpm 必须 ≥ 10，低了就必须更新）。
+  // （用户 2026 本轮拍板：pnpm 必须 ≥ 11.26.0，低了就必须更新）。
   const d = wiz.detection;
   if (pnpmBlocksFinish(d)) {
     toast(t('wiz_pnpm_block_note', pnpmVersionPair(d)[1]), true);
@@ -4697,7 +4697,7 @@ function bindUI() {
         d.dsh_path || t('wiz_notfound')));
       // 版本过低时把话说清楚：不只是「检测完成」，而是缺什么
       if (nodeIsTooOld(d)) {
-        appendLog('launcher', t('wiz_node_old_log', d.node_version || '?', d.node_min_version || 'v22.19.0'));
+        appendLog('launcher', t('wiz_node_old_log', d.node_version || '?', d.node_min_version || 'v24.22.3'));
       }
       // pnpm 同理：低于下限要更新（首装向导会把「完成」拦住，这里先把话说到位）
       if (pnpmIsTooOld(d)) {
@@ -4980,7 +4980,7 @@ function bindUI() {
     }
   };
   // ---- 缺少 pnpm / pnpm 版本过低：一键安装（或更新） / 重新检测 ----
-  // pnpm 是「DSH 装好之后安装插件」用的包管理器，本程序对它有硬要求（≥ v10）：
+  // pnpm 是「DSH 装好之后安装插件」用的包管理器，本程序对它有硬要求（≥ v11.26.0）：
   // 缺失或过旧都会拦下「完成」按钮，所以这里从「建议」变成了**必经**的一步
   // （进度与结果由 setup-status / setup-result（target = "pnpm"）事件驱动；
   // 后端装完会重新核对版本，成功后 onSetupResult 自动刷新本页状态）。

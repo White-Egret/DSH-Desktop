@@ -31,8 +31,8 @@ DSH Desktop wraps the locally installed `dsh` CLI into a native window:
 - Version check against both npm dist-tags (`npm view <pkg> dist-tags`); the toolbar flags "update available" when your install trails the newest channel
 - Close-to-tray or quit-on-close behavior (configurable); tray menu with Show Main Window / Start with Windows / Exit; tray restore does show + unminimize + set_focus
 - Start with Windows (official autostart plugin, HKCU registry only, no admin rights); autostart runs silently in tray and delays DSH launch by 15 s to avoid the boot-time IO spike
-- First-run setup wizard: detects Node.js/npm/DSH/pnpm and can guide installation (official nodejs.org LTS installer download or `npm install -g @deepseek-ai/dsh`), with a **choosable Node.js / DSH install location** (e.g. onto another drive); Node / npm / DSH steps are fully skippable. Once Node.js is found it also checks **pnpm — which must be ≥ 10**: a missing or too-old pnpm raises its own step and keeps the wizard's "Done" button disabled until it is installed or updated; the guided Node.js install **automatically runs `npm install -g pnpm`** afterwards (so DSH plugins can be installed later)
-- **Node.js minimum-version guard (22.19.0)**: detects an installed-but-too-old Node.js, warns with the exact versions, offers a one-click upgrade to the official LTS (same verified installer flow), keeps a "download it myself" link and a "keep this version and continue" escape hatch, and refuses to start DSH with a plain-language reason instead of letting it die on an opaque error — see [Node.js version check](#nodejs-version-check)
+- First-run setup wizard: detects Node.js/npm/DSH/pnpm and can guide installation (official nodejs.org LTS installer download or `npm install -g @deepseek-ai/dsh`), with a **choosable Node.js / DSH install location** (e.g. onto another drive); Node / npm / DSH steps are fully skippable. Once Node.js is found it also checks **pnpm — which must be ≥ 11.26.0**: a missing or too-old pnpm raises its own step and keeps the wizard's "Done" button disabled until it is installed or updated; the guided Node.js install **automatically runs `npm install -g pnpm`** afterwards (so DSH plugins can be installed later)
+- **Node.js minimum-version guard (24.22.3)**: detects an installed-but-too-old Node.js, warns with the exact versions, offers a one-click upgrade to the official LTS (same verified installer flow), keeps a "download it myself" link and a "keep this version and continue" escape hatch, and refuses to start DSH with a plain-language reason instead of letting it die on an opaque error — see [Node.js version check](#nodejs-version-check)
 - **Bilingual UI (Chinese / English)**: choose a language in Preferences; the whole launcher (toolbar, status, dialogs, logs, tray menu) switches, and DSH's own web UI follows via its `cordis.patch.yml` (`locale.preference`; the legacy `settings.yaml` is written too)
 - **Light / Dark / Follow-system appearance**: pick it in Preferences; the launcher (toolbar, dialogs, wizard, native title bar) and the embedded DSH page switch together through `ui-theme.preference` in DSH's `cordis.patch.yml` — older DSH pages follow **live, no DSH restart needed**; DSH 0.2.x applies the change at its next start
 - **Window layout memory**: the main window's size, position and maximized state are remembered and restored on the next launch (official `tauri-plugin-window-state`); the plugin validates coordinates against the monitors that are actually attached, so a window can never come back off-screen after a monitor is unplugged — see [Window layout](#window-layout)
@@ -45,24 +45,24 @@ DSH Desktop wraps the locally installed `dsh` CLI into a native window:
 |---|---|
 | OS | Windows 10 or 11, x64 |
 | WebView2 Runtime | Usually preinstalled with Edge on Windows 10/11; installers bootstrap it if missing |
-| Node.js | **22.19.0 or newer** (DSH's runtime floor). **Not bundled.** |
-| pnpm | **10 or newer** (required by this app). The wizard checks it once Node.js is found; a missing **or too-old** pnpm raises a dedicated step and **blocks "完成 / Done" until it is installed or updated** (also installed automatically after a guided Node.js install). |
+| Node.js | **24.22.3 or newer** (DSH's runtime floor). **Not bundled.** |
+| pnpm | **11.26.0 or newer** (required by this app). The wizard checks it once Node.js is found; a missing **or too-old** pnpm raises a dedicated step and **blocks "完成 / Done" until it is installed or updated** (also installed automatically after a guided Node.js install). |
 | DSH | Installed globally via npm. **Not bundled.** |
 
 > Component order (Node.js / npm / pnpm first, DSH last) matches the first-run wizard — DSH is the one installed *through* npm, so it comes last.
 
 ## Prerequisites
 
-You need these three before DSH Desktop is ready (the wizard checks all of them in this order — **pnpm must be ≥ 10**, and DSH comes last):
+You need these three before DSH Desktop is ready (the wizard checks all of them in this order — **pnpm must be ≥ 11.26.0**, and DSH comes last):
 
-1. **Node.js** (with npm) — install the official LTS from <https://nodejs.org/en/download>. **22.19.0 or newer is required** (see [Node.js version check](#nodejs-version-check)).
-2. **pnpm (10 or newer)** — used later to install DSH plugins:
+1. **Node.js** (with npm) — install the official LTS from <https://nodejs.org/en/download>. **24.22.3 or newer is required** (see [Node.js version check](#nodejs-version-check)).
+2. **pnpm (11.26.0 or newer)** — used later to install DSH plugins:
 
    ```bash
    npm install -g pnpm
    ```
 
-   The first-run wizard checks pnpm once Node is found: when it is missing **or below version 10**, the wizard shows a dedicated "pnpm is missing" / "pnpm version too old" step with a one-click install or update, and **blocks the "Done" button until pnpm reaches the floor** (this app requires pnpm ≥ 10 — DSH installs its plugins through it). If you let the app install Node.js for you, it runs the command above **automatically** right after the Node install.
+   The first-run wizard checks pnpm once Node is found: when it is missing **or below version 11.26.0**, the wizard shows a dedicated "pnpm is missing" / "pnpm version too old" step with a one-click install or update, and **blocks the "Done" button until pnpm reaches the floor** (this app requires pnpm ≥ 11.26.0 — DSH installs its plugins through it). If you let the app install Node.js for you, it runs the command above **automatically** right after the Node install.
 
 3. **DSH** — install globally:
 
@@ -118,14 +118,14 @@ Worth knowing:
 
 ## Node.js version check
 
-DSH's runtime floor is **Node.js 22.19.0**: `node:sqlite` (used by the SQLite session store) lost its experimental flag at 22.13, native TypeScript type-stripping became the default at 22.18, and one DSH dependency (`@earendil-works/pi-ai`) declares `engines.node >=22.19.0`. Because the published `@deepseek-ai/dsh` package does **not** declare `engines`, npm will happily install it on an older Node — the failure only shows up at runtime (on Node 21.7.3, for example, DSH does not start at all).
+DSH's runtime floor is **Node.js 24.22.3** (`@deepseek-ai/dsh` 0.3.x declares `engines.node` `^24.22.3 || >=26.13.1`). Older published `@deepseek-ai/dsh` packages did **not** declare `engines`, so npm would install on an older Node — the failure only shows up at runtime (on Node 21.7.3, for example, DSH does not start at all).
 
 The launcher therefore checks the detected `node --version` against that floor and turns the cryptic failure into a decision. **Every Node version / installation decision lives in the first-run wizard** — Preferences has no Node row, and later upgrades are plain official installers:
 
 | Where | What happens |
 |---|---|
-| First-run wizard | The Node.js row shows **⚠ version too old** with `21.7.3 → v22.19.0+`, plus a warning panel offering **Download & install the latest LTS** (the same SHA-256-verified official MSI flow as the missing-Node step), **Download it myself from nodejs.org**, **Re-check**, and **Keep this version and continue**. The wizard appears on first run only (it stops appearing once `config.json` exists), which is where these decisions belong. |
-| Pressing Start | The launch is refused with an explicit reason ("detected 21.7.3, DSH requires v22.19.0 or newer") pointing at the official LTS installer, instead of letting DSH exit with an opaque error. |
+| First-run wizard | The Node.js row shows **⚠ version too old** with `21.7.3 → v24.22.3+`, plus a warning panel offering **Download & install the latest LTS** (the same SHA-256-verified official MSI flow as the missing-Node step), **Download it myself from nodejs.org**, **Re-check**, and **Keep this version and continue**. The wizard appears on first run only (it stops appearing once `config.json` exists), which is where these decisions belong. |
+| Pressing Start | The launch is refused with an explicit reason ("detected 21.7.3, DSH requires v24.22.3 or newer") pointing at the official LTS installer, instead of letting DSH exit with an opaque error. |
 
 - **"Keep this version and continue"** is written to `node_min_ack` in `config.json` (one key, read-modify-write — it never rewrites your other settings) and disables the Start check. It records *the floor you accepted*: if a future version of this app raises the requirement, the check comes back rather than silently staying off. It is a one-off decision made in the wizard; there is no longer a switch that turns it back on or off.
 - **The version string is never guessed.** A missing Node, an unreadable `node --version`, or a version that cannot be parsed is reported as `? cannot tell` — a warning, but never a blocked launch, because a version string we cannot read is not evidence that the runtime is broken.
@@ -208,7 +208,7 @@ npm run verify:uninstall   # end-to-end: prefix → install → bare uninstall �
 2. On first run the setup wizard checks Node.js / npm / DSH / pnpm:
    - Everything installed → click "完成，进入主界面" (done).
    - Node.js / npm / DSH missing → use the guided buttons, or skip and continue to the main UI anyway (a missing or too-old **pnpm** cannot be skipped — see the next bullet).
-   - Node.js present but **pnpm missing or older than 10** → an extra "pnpm is missing" / "pnpm version too old" step offers a one-click install or update; **"完成" stays disabled until pnpm is at or above v10** (this app requires it — DSH installs plugins through pnpm).
+   - Node.js present but **pnpm missing or older than 11.26.0** → an extra "pnpm is missing" / "pnpm version too old" step offers a one-click install or update; **"完成" stays disabled until pnpm is at or above v11.26.0** (this app requires it — DSH installs plugins through pnpm).
 3. Click **▶ 启动 (Start)** (or let the app auto-start DSH): status shows "starting… waited X s", then the DSH page embeds seamlessly once ready.
 4. Toolbar right side always shows: status dot · current port · version info (with an "update available" badge when a newer `latest` / `next` exists — see [Version check](#version-check-latest-vs-next)).
 5. Closing the window hides to tray by default (configurable); use the tray icon or menu to bring it back; tray menu **退出 (Exit)** truly quits and stops the DSH process tree this app started.
@@ -677,7 +677,7 @@ By default no — it hides to the tray. You can switch the close button to "quit
 Right after login, disk IO spikes and Node/network may not be ready; the delay avoids most timeout failures. Cancel it anytime by clicking Stop during the wait.
 
 **DSH worked before, then stopped starting — could Node.js be the cause?**
-Yes, if your Node.js is older than 22.19.0 (for example 21.x). The launcher now refuses such a launch and tells you the detected version and the required one instead of showing DSH's opaque exit; install the current LTS from <https://nodejs.org> (the official installer overwrites the same directory; PATH is unchanged) and restart this app. See [Node.js version check](#nodejs-version-check).
+Yes, if your Node.js is older than 24.22.3 (for example 21.x). The launcher now refuses such a launch and tells you the detected version and the required one instead of showing DSH's opaque exit; install the current LTS from <https://nodejs.org> (the official installer overwrites the same directory; PATH is unchanged) and restart this app. See [Node.js version check](#nodejs-version-check).
 
 **The toolbar disappeared — it only shows up when I move the mouse to the very top edge?**
 That is the "auto-hide toolbar" mode (turn it off in ⚙ Preferences). The toolbar starts parked above the window, slides down when the mouse enters the 8px strip at the top, and hides again half a second after the mouse leaves it; `Ctrl+Shift+H` switches back to pinned. Two things to note: auto-hide only kicks in once the DSH page is **ready** (while DSH is not running the toolbar stays visible), and the shortcut only works while this launcher page holds focus — if focus is inside the embedded DSH page, move the mouse to the very top edge instead. See [Toolbar display mode](#toolbar-display-mode).

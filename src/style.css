@@ -682,6 +682,9 @@ body.tb-auto .refresh-overlay { top: 0; }
   border-top: 1px dashed var(--toolbar-border);
   gap: 8px;
 }
+/* 板块标题：`.field > span`（0,1,1）会压过单独的 `.py-head`（0,1,0），
+   所以这里显式提高选择器权重，让直接挂在 field 下的 py-head 真正加粗。 */
+.field > .py-head { font-weight: 600; }
 .py-head { font-weight: 600; }
 /* DeepSeek OCR 付费开关子块（第五步-b）：Python 环境块**内部**、OnlyOffice 块之上。
    与外层 .python-block 同款虚线分隔 —— 它是「挂在 Python 块里的子块」，
@@ -694,6 +697,8 @@ body.tb-auto .refresh-overlay { top: 0; }
   flex-direction: column;
   gap: 8px;
 }
+/* 它只是 Python 环境块里的子项，标题沿用普通字段标题的字重，不做板块粗体。 */
+.deepseek-block > .py-head { font-weight: 500; }
 .py-status {
   font-size: 12px;
   color: var(--text-dim);

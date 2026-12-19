@@ -1916,8 +1916,8 @@ pub(crate) fn precheck_node(app: &AppHandle, cfg: &Config) -> Result<(), String>
     let Some(node_path) = env.node.as_deref() else {
         return Err(i18n::t("err_node_missing").to_string());
     };
-    // Node 版本：DSH 的运行下限是 22.19.0（node:sqlite / 原生 type-stripping /
-    //     pi-ai 依赖的 engines 三者共同定出）。**已发布的 dsh 包不声明 engines**，
+    // Node 版本：DSH 0.3.x 的运行下限是 24.22.3（engines.node = `^24.22.3 || >=26.13.1`，
+    //     npm view 0.3.0-rc.4 核实）。**旧版已发布的 dsh 包不声明 engines**，
     //     所以 npm 安装阶段不拦，低于下限只在运行时炸：实测 Node 21.7.3 起不来，
     //     而旧版程序只会把 DSH 的最后一行 stderr 甩给用户。这里提前说清楚。
     // 判定不出来（读不到/解析不了版本串）时不拦，只记一条日志——
@@ -4590,7 +4590,7 @@ fn install_pnpm_blocking(app: &AppHandle) -> Result<String, String> {
 ///
 /// 为什么装完还要再问一次：`npm install -g pnpm` 走的是当前 npm 源，私有镜像、企业代理、
 /// 离线缓存完全可能给回一个旧版 —— 退出码 0、`pnpm` 也在 PATH 上，唯独版本不够。
-/// 这正是「pnpm 必须 ≥ 10」这条要求的收口点：不核对就等于把要求写在了文档里。
+/// 这正是「pnpm 必须 ≥ 11.26.0」这条要求的收口点：不核对就等于把要求写在了文档里。
 ///
 /// 版本**读不出**时不拦（与 detect.rs 那条「unknown 不判过低」同一纪律），
 /// 只是拿不准时不去冤枉一次成功安装。
@@ -6197,7 +6197,7 @@ pub(crate) fn fetch_expected_sha256(dir: &Path, version: &str, msi_name: &str) -
     // 去掉可能的 UTF-8 BOM：否则它会粘在第一行的哈希令牌前面，让 64 位长度校验误判
     let text = text.strip_prefix('\u{feff}').unwrap_or(text.as_str());
 
-    // 清单每行形如：`<64 位十六进制>  node-v24.20.0-x64.msi`（文件名不含空格，
+    // 清单每行形如：`<64 位十六进制>  node-v24.24.0-x64.msi`（文件名不含空格，
     // 所以按 (哈希, 名字) 成对取令牌即可；名字必须**整串相等**，不能只配前缀）
     for line in text.lines() {
         let mut it = line.split_whitespace();
@@ -6261,9 +6261,9 @@ pub(crate) fn resolve_latest_lts_version(dir: &Path, last_err: &mut String) -> O
     };
     let _ = std::fs::remove_file(&dest);
 
-    // 清单每行形如：`<sha256>  node-v24.20.0-x64.msi`
+    // 清单每行形如：`<sha256>  node-v24.24.0-x64.msi`
     // 注意：必须是「node-v<完整版本>-x64.msi」，先剥掉前后缀再校验主版本线，
-    // 否则会把 "node-v24." 当前缀吃掉主版本号，解析出 "20.0" 这种残缺值。
+    // 否则会把 "node-v24." 当前缀吃掉主版本号，解析出 "24.0" 这种残缺值。
     let line_prefix = format!("{}.", detect::NODE_LTS_LINE);
     for token in text.split_whitespace() {
         let name = token.rsplit(['/', '\\']).next().unwrap_or(token);

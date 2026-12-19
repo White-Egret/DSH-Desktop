@@ -430,7 +430,7 @@
           </div>
         </div>
         <div class="field uninstall-block">
-          <span data-i18n="lbl_node_pnpm_dsh">Node.js，pnpm与DSH</span>
+          <span class="py-head" data-i18n="lbl_node_pnpm_dsh">Node.js，pnpm与DSH</span>
           <div id="toolchain-versions" class="toolchain-versions">正在读取版本号…</div>
           <!-- 「生效的 Node.js 下限」：这个下限是**运行时**从已安装的 DSH 包的
                package.json 里读出来的（不是程序里的常量），所以只有这里能看到
@@ -937,7 +937,7 @@
       <div class="modal-title" data-i18n="wiz_title">欢迎使用 DSH Desktop —— 环境检查</div>
       <div class="setup-desc" data-i18n-html="wiz_desc_html">
         本程序<b>不内置 Node.js 和 DSH</b>，需要本机已安装：<br />
-        ① <b>Node.js</b>（含 npm，建议 LTS 版）　② <b>pnpm</b>（<b>要求 ≥ v10</b>：装好后用它安装 DSH 插件；缺失或版本过低会单独出一步，解决前不能点「完成」）<br />
+        ① <b>Node.js</b>（含 npm，建议 LTS 版）　② <b>pnpm</b>（<b>要求 ≥ v11.26.0</b>：装好后用它安装 DSH 插件；缺失或版本过低会单独出一步，解决前不能点「完成」）<br />
         ③ <b>DSH</b>（npm 包 <code>@deepseek-ai/dsh</code>）<br />
         已装好可直接点「完成」；Node / npm / DSH 缺了可用下方按钮引导安装，也可以跳过后自行安装。
       </div>
@@ -1011,7 +1011,7 @@
           <!-- 这行由 main.js 用真实版本号重绘（含 <b> 标签，所以走 innerHTML 且值先转义），
                语言切换时由 renderWiz() 重新渲染 —— 因此**不挂** data-i18n-html，
                否则 applyDom 会用词典兜底文案把版本号覆盖掉。 -->
-          <span id="wiz-node-old-detail">检测到 Node.js <b>—</b>，而 DSH 需要 <b>v22.19.0</b> 或更高；这个版本上 DSH 会启动失败。</span>
+          <span id="wiz-node-old-detail">检测到 Node.js <b>—</b>，而 DSH 需要 <b>v24.22.3</b> 或更高；这个版本上 DSH 会启动失败。</span>
           <span id="wiz-node-unknown-note" class="wiz-warn-note hidden" data-i18n="wiz_node_unknown_note">（本机 Node 版本号读不出或无法解析，请自行确认是否 ≥ 下限，否则 DSH 可能启动失败。）</span>
           <span class="wiz-warn-note" data-i18n="wiz_node_old_how">
             一键安装会下载官方 LTS 安装包（约 30MB，校验 SHA-256 后运行）：它会覆盖当前的 Node.js、安装在原目录，PATH 不变；DSH 的全局命令在用户目录，不受影响。          </span>
@@ -1029,7 +1029,7 @@
       </div>
 
       <!-- 缺少 pnpm / pnpm 版本过低的引导步骤：**node+npm 都在、而 pnpm 缺失或低于下限**时出现。
-           本程序对 pnpm 有硬下限（≥ v10，见 detect.rs::PNPM_MIN_VERSION）：缺失或过旧都会把
+           本程序对 pnpm 有硬下限（≥ v11.26.0，见 detect.rs::PNPM_MIN_VERSION）：缺失或过旧都会把
            「完成」按钮拦住，必须先装上 / 更新到下限以上 —— 早先「pnpm 不阻断完成」的决定已被推翻。
            另一条入口是后端自动的 —— 首次一键装完 Node 会紧接着执行
            `npm install -g pnpm`（见 process.rs::pnpm_note_after_node_install），

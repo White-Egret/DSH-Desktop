@@ -691,7 +691,8 @@ pub fn python_exe_in_dir(dir: &Path) -> Option<PathBuf> {
 /// （自带 node-api-headers，跨 Node 大版本 ABI 稳定），无需为版本重编译。
 pub const NODE_LTS_LINE: &str = "24";
 /// 解析失败（离线、镜像缺该文件、网络被墙）时回退使用的固定版本。
-pub const NODE_LTS_VERSION: &str = "24.20.0";
+/// ≥ NODE_MIN_VERSION（24.22.3）；用当前 24 线最新已知 LTS 24.24.0。
+pub const NODE_LTS_VERSION: &str = "24.24.0";
 /// 官方下载页（备选手动安装入口）
 pub const NODE_DOWNLOAD_PAGE: &str = "https://nodejs.org/en/download";
 
@@ -716,26 +717,23 @@ pub fn node_shasums_url_for(version: &str) -> String {
 
 // ---------- Node.js 最低版本（DSH 的运行下限） ----------
 //
-// 为什么需要这一层：DSH（deepseek-harness）的运行下限是 **22.19.0**
-// （仓库根 engines.node = `^22.19.0 || >=24.0.0`）。三个来源共同定出这条线：
-//   - `node:sqlite` 的 `DatabaseSync` 在 22.13 才去掉 `--experimental-sqlite`；
-//   - 原生 TypeScript type-stripping 在 22.18 才默认开启；
-//   - 依赖 `@earendil-works/pi-ai` 自己声明 `engines.node >=22.19.0`。
-// 而**已发布的 `@deepseek-ai/dsh` 包并不声明 engines**，所以 npm 安装阶段不会拦，
+// DSH（deepseek-harness）0.3.x 的运行下限提高到 **24.22.3**
+// （`@deepseek-ai/dsh` 的 engines.node = `^24.22.3 || >=26.13.1`，npm view 0.3.0-rc.4 核实）。
+// 而**旧版已发布的 `@deepseek-ai/dsh` 包不声明 engines**，所以 npm 安装阶段不会拦，
 // 低于下限只会在运行时炸（实测 Node 21.7.3 起不来）。以前本程序只判断
 // 「node.exe 在不在」，于是用户看到的是 DSH 闪退 + 一段看不懂的 stderr；
 // 现在把这条线显式判定出来，好让界面能提前告警并提供一键升级。
 /// DSH 认可的 Node.js 最低版本（比较用，三段式）
-pub const NODE_MIN_VERSION: &str = "22.19.0";
+pub const NODE_MIN_VERSION: &str = "24.22.3";
 /// 上面那个常量的展示形态（带 v，用于界面文案）
-pub const NODE_MIN_VERSION_LABEL: &str = "v22.19.0";
+pub const NODE_MIN_VERSION_LABEL: &str = "v24.22.3";
 
-/// pnpm 的最低版本（用户拍板：**pnpm 必须 ≥ 10，低了就必须更新** —— DSH 装插件要走 pnpm，
-/// 旧版在新版 lockfile / 协议上会出问题）。比较用 `10.0.0`，展示用下面的 LABEL
-/// （界面说「≥ v10」比「≥ v10.0.0」更贴合需求原话）。
-pub const PNPM_MIN_VERSION: &str = "10.0.0";
+/// pnpm 的最低版本（**pnpm 必须 ≥ 11.26.0，低了就必须更新** —— DSH 装插件要走 pnpm，
+/// 旧版在新版 lockfile / 协议上会出问题；DSH 0.3.x 要求 ≥11.26.0）。比较用 `11.26.0`，
+/// 展示用下面的 LABEL。
+pub const PNPM_MIN_VERSION: &str = "11.26.0";
 /// 上面那个常量的展示形态（用于界面文案）
-pub const PNPM_MIN_VERSION_LABEL: &str = "v10";
+pub const PNPM_MIN_VERSION_LABEL: &str = "v11.26.0";
 
 /// 把 `node --version` / `npm` 输出的版本串解析成可比较的数字序列。
 ///
@@ -799,7 +797,7 @@ pub fn pnpm_version_at_least_min(version: &str) -> Option<bool> {
     Some(cmp_versions(&v, &min) != std::cmp::Ordering::Less)
 }
 
-/// 版本号白名单：形如 `24.20.0`（至少两段、每段非空纯数字）。
+/// 版本号白名单：形如 `24.24.0`（至少两段、每段非空纯数字）。
 /// 版本号会被拼进下载 URL、清单匹配名和落盘文件名，必须挡住 `..`、空段与任何路径片段。
 pub fn is_safe_node_version(v: &str) -> bool {
     let mut parts = 0usize;
@@ -812,7 +810,7 @@ pub fn is_safe_node_version(v: &str) -> bool {
     parts >= 2
 }
 
-/// 官方 MSI 的文件名（如 `node-v24.20.0-x64.msi`）。
+/// 官方 MSI 的文件名（如 `node-v24.24.0-x64.msi`）。
 /// 下载地址、清单条目匹配、落盘文件名三处共用这一个来源，避免任何一处拼歪。
 pub fn node_msi_file_name_for(version: &str) -> String {
     format!("node-v{}-x64.msi", version)
@@ -1705,7 +1703,7 @@ pub struct EnvDetection {
     /// Node 版本相对最低下限的状态："supported"（≥ 下限）/ "old"（低于下限）
     /// / "unknown"（没装，或版本串读不到/解析不了）。前端据此决定是否告警。
     pub node_min_state: String,
-    /// 最低版本（展示用，如 `v22.19.0`），文案里的阈值不写死在前端
+    /// 最低版本（展示用，如 `v24.22.3`），文案里的阈值不写死在前端
     pub node_min_version: String,
     pub npm_found: bool,
     pub npm_path: String,
@@ -1720,7 +1718,7 @@ pub struct EnvDetection {
     /// 前端据此把「完成」按钮拦住）/ "unknown"（没装，或版本串读不到/解析不了；
     /// 读不出**不判**「过低」，只做警示）。
     pub pnpm_min_state: String,
-    /// pnpm 最低版本（展示用，如 `v10`），文案里的阈值不写死在前端
+    /// pnpm 最低版本（展示用，如 `v11.26.0`），文案里的阈值不写死在前端
     pub pnpm_min_version: String,
     pub dsh_found: bool,
     pub dsh_path: String,
@@ -1892,18 +1890,18 @@ mod tests {
         );
     }
 
-    /// pnpm 的硬下限（用户拍板：**pnpm 必须 ≥ 10，低了就必须更新**），与 Node 下限
+    /// pnpm 的硬下限（DSH 0.3.x 要求 ≥11.26.0，低了就必须更新），与 Node 下限
     /// 同一套解析/比较，只是阈值不同。
     /// 关键在最后几条：「读不出版本」必须返回 None 而不是 false —— 前端拿 false 会把
     /// 「完成」按钮锁死，那台机器上 pnpm 可能明明是够用的，却修不掉、也走不出向导。
     #[test]
-    fn pnpm_floor_is_v10_and_unknown_is_not_too_old() {
-        assert_eq!(parse_version_numbers(PNPM_MIN_VERSION).unwrap(), vec![10, 0, 0]);
-        assert_eq!(PNPM_MIN_VERSION_LABEL, "v10");
-        for old in ["9.12.3", "9.0.0", "8.15.4", "1.0.0"] {
+    fn pnpm_floor_is_v11_26_and_unknown_is_not_too_old() {
+        assert_eq!(parse_version_numbers(PNPM_MIN_VERSION).unwrap(), vec![11, 26, 0]);
+        assert_eq!(PNPM_MIN_VERSION_LABEL, "v11.26.0");
+        for old in ["10.0.0", "10.5.1", "11.0.0", "11.25.9", "11.22.0", "v10.1.2", "10"] {
             assert_eq!(pnpm_version_at_least_min(old), Some(false), "{old} 应低于下限");
         }
-        for ok in ["10.0.0", "10.5.1", "11.0.0", "v10.1.2", "10"] {
+        for ok in ["11.26.0", "11.26.1", "11.27.0", "12.0.0", "v11.26.0", "11.26"] {
             assert_eq!(pnpm_version_at_least_min(ok), Some(true), "{ok} 应满足下限");
         }
         for junk in ["", "junk", "pnpm: command not found"] {
@@ -1914,8 +1912,8 @@ mod tests {
     #[test]
     fn compares_semantically() {
         let min = parse_version_numbers(NODE_MIN_VERSION).unwrap();
-        // 明确低于下限：21.x 整条线（含实测起不来的 21.7.3）与 22.18.x
-        for old in ["21.7.3", "20.19.5", "22.18.0", "18.20.4", "21.99.99"] {
+        // 明确低于下限：24.22.3 以下（含旧下限 22.19.0 / 24.9.0 / 24.20.0）
+        for old in ["21.7.3", "20.19.5", "22.18.0", "18.20.4", "21.99.99", "22.19.0", "24.0.0", "24.9.0", "24.20.0", "24.22.2"] {
             let v = parse_version_numbers(old).unwrap();
             assert_eq!(cmp_versions(&v, &min), Ordering::Less, "{old} 应低于下限");
             assert_eq!(node_version_at_least_min(old), Some(false), "{old}");
@@ -1928,7 +1926,7 @@ mod tests {
 
         // 高于下限：严格 Greater；「不低于下限」用 assert_ne!(.., Less) 表达，
         // 与循环里那句文案（应不低于下限）语义一致（原来断言的是 Greater，边界值必然失败）
-        for ok in ["22.19", "22.19.1", "22.20.0", "24.18.0", "v24.20.0"] {
+        for ok in ["24.22.3", "24.22.4", "24.23.0", "24.24.0", "v24.22.3"] {
             let v = parse_version_numbers(ok).unwrap();
             assert_ne!(cmp_versions(&v, &min), Ordering::Less, "{ok} 应不低于下限");
             assert_eq!(node_version_at_least_min(ok), Some(true), "{ok}");

@@ -75,7 +75,7 @@ fn effective_min(runtime: Option<&str>, fallback: &str) -> MinBound {
 ///
 /// 规则：
 /// - 按 `||` 拆备选，每个备选取**第一个下限 token**（`>=x` / `^x` / `~x` / 裸 `x`），
-///   整体取各备选地板的最小值 —— `^22.19.0 || >=24.0.0` 的最小满足版本是 22.19.0；
+///   整体取各备选地板的最小值 —— `^24.22.3 || >=26.13.1` 的最小满足版本是 24.22.3；
 /// - `<x` 是上界不是地板；`*` / `x` 是无下限；
 /// - 认不出的 token 不作数；整串认不出 → `None`（调用方走兜底，**不猜**）。
 pub fn min_version_from_range(range: &str) -> Option<String> {
@@ -628,20 +628,20 @@ mod tests {
 
     // ---------- min_version_from_range ----------
 
-    /// range 提取：`>=24.9.0`、`^22.19.0 || >=24.0.0` 这类真实形态都要能提取出
+    /// range 提取：`>=24.22.3`、`^24.22.3 || >=26.13.1` 这类真实形态都要能提取出
     /// 最小版本；认不出的返回 None 走兜底（不猜）。
     #[test]
     fn min_version_from_range_extracts_floor() {
-        assert_eq!(min_version_from_range(">=24.9.0").as_deref(), Some("24.9.0"));
+        assert_eq!(min_version_from_range(">=24.22.3").as_deref(), Some("24.22.3"));
         assert_eq!(
-            min_version_from_range("^22.19.0 || >=24.0.0").as_deref(),
-            Some("22.19.0"),
+            min_version_from_range("^24.22.3 || >=26.13.1").as_deref(),
+            Some("24.22.3"),
             "多备选取最小地板"
         );
-        assert_eq!(min_version_from_range("^22.19.0").as_deref(), Some("22.19.0"));
+        assert_eq!(min_version_from_range("^24.22.3").as_deref(), Some("24.22.3"));
         assert_eq!(min_version_from_range("~1.2.3").as_deref(), Some("1.2.3"));
         assert_eq!(min_version_from_range(">=18").as_deref(), Some("18.0.0"), "残缺段补齐");
-        assert_eq!(min_version_from_range("22.19.0").as_deref(), Some("22.19.0"), "裸版本也是地板");
+        assert_eq!(min_version_from_range("24.22.3").as_deref(), Some("24.22.3"), "裸版本也是地板");
         // 无下限 / 认不出 → None
         assert_eq!(min_version_from_range("*"), None);
         assert_eq!(min_version_from_range(""), None);
@@ -688,11 +688,11 @@ mod tests {
     #[test]
     fn effective_min_takes_stricter_of_runtime_and_fallback() {
         let root = temp_root("f");
-        // 运行时 24.9.0 > 兜底 22.19.0 → 取 24.9.0
-        let d = fake_pkg(&root.join("p"), Some(">=24.9.0"), None);
+        // 运行时 24.25.0 > 兜底 24.22.3 → 取 24.25.0
+        let d = fake_pkg(&root.join("p"), Some(">=24.25.0"), None);
         let up = read_upstream_requirements(&d);
         let eff = up.effective_node_min();
-        assert_eq!(eff.version, "24.9.0");
+        assert_eq!(eff.version, "24.25.0");
         assert!(eff.from_runtime, "被运行时抬高要标注来源");
         // 运行时低于兜底 → 兜底胜出（取更严格者）
         let d2 = fake_pkg(&root.join("p2"), Some(">=18.0.0"), None);

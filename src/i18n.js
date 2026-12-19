@@ -404,7 +404,7 @@
     init_fail: '初始化失败: {0}',
     // 首次运行向导
     wiz_title: '欢迎使用 DSH Desktop —— 环境检查',
-    wiz_desc_html: '本程序<b>不内置 Node.js 和 DSH</b>，需要本机已安装：<br />① <b>Node.js</b>（含 npm，建议 LTS 版）　② <b>pnpm</b>（<b>要求 ≥ v10</b>：装好后用它安装 DSH 插件；缺失或版本过低会单独出一步，解决前不能点「完成」）<br />③ <b>DSH</b>（npm 包 <code>@deepseek-ai/dsh</code>）<br />已装好可直接点「完成」；Node / npm / DSH 缺了可用下方按钮引导安装，也可以跳过后自行安装。',
+    wiz_desc_html: '本程序<b>不内置 Node.js 和 DSH</b>，需要本机已安装：<br />① <b>Node.js</b>（含 npm，建议 LTS 版）　② <b>pnpm</b>（<b>要求 ≥ v11.26.0</b>：装好后用它安装 DSH 插件；缺失或版本过低会单独出一步，解决前不能点「完成」）<br />③ <b>DSH</b>（npm 包 <code>@deepseek-ai/dsh</code>）<br />已装好可直接点「完成」；Node / npm / DSH 缺了可用下方按钮引导安装，也可以跳过后自行安装。',
     th_component: '组件', th_status: '状态', th_path: '路径 / 版本',
     lbl_node: 'Node.js', lbl_npm: 'npm', lbl_dsh: 'DSH', lbl_pnpm: 'pnpm',
     wiz_installed: '✔ 已安装', wiz_notfound: '✘ 未找到', wiz_detecting_row: '检测中…',
@@ -460,7 +460,7 @@
     toast_detect_fail_short: '检测失败: {0}',
     log_locale_synced: '[launcher] DSH 界面语言已同步写入 DSH 的 cordis.patch.yml（旧版 settings.yaml 一并写出），点工具栏「重启」即可切换 DSH 界面语言。',
 
-    // ---------- Node.js 版本下限（DSH 需要 ≥ 22.19.0；低于它会启动失败） ----------
+    // ---------- Node.js 版本下限（DSH 需要 ≥ 24.22.3；低于它会启动失败） ----------
     wiz_node_old_title: '⚠ Node.js 版本过低',
     wiz_node_old_detail_html: '检测到 Node.js <b>{0}</b>，而 DSH 需要 <b>{1}</b> 或更高：在这个版本上 DSH 会启动失败（可能报看不懂的错误，或刚起来就退出），这不是 DSH 配置的问题。',
     wiz_node_unknown_note: '（本机 Node 版本号读不出或无法解析，请自行确认是否 ≥ 下限，否则 DSH 可能启动失败。）',
@@ -989,7 +989,7 @@
     log_autostart_silent: '[launcher] Launched by autostart: the window stays hidden and DSH starts after a 15 s delay (to avoid the boot spike). Click the tray icon to show the window.',
     init_fail: 'Initialization failed: {0}',
     wiz_title: 'Welcome to DSH Desktop — Environment Check',
-    wiz_desc_html: 'This app does <b>not</b> bundle Node.js or DSH — all three must be installed on this machine:<br />① <b>Node.js</b> (with npm; LTS recommended) ② <b>pnpm</b> (<b>10 or newer required</b>: used to install DSH plugins later; if it is missing or too old the wizard shows its own step and "Done" stays disabled until it is fixed)<br />③ <b>DSH</b> (npm package <code>@deepseek-ai/dsh</code>)<br />If everything is installed just click "Done"; missing Node / npm / DSH can be installed via the guided buttons below, or skipped and installed yourself later.',
+    wiz_desc_html: 'This app does <b>not</b> bundle Node.js or DSH — all three must be installed on this machine:<br />① <b>Node.js</b> (with npm; LTS recommended) ② <b>pnpm</b> (<b>11.26.0 or newer required</b>: used to install DSH plugins later; if it is missing or too old the wizard shows its own step and "Done" stays disabled until it is fixed)<br />③ <b>DSH</b> (npm package <code>@deepseek-ai/dsh</code>)<br />If everything is installed just click "Done"; missing Node / npm / DSH can be installed via the guided buttons below, or skipped and installed yourself later.',
     th_component: 'Component', th_status: 'Status', th_path: 'Path / Version',
     lbl_node: 'Node.js', lbl_npm: 'npm', lbl_dsh: 'DSH', lbl_pnpm: 'pnpm',
     wiz_installed: '✔ installed', wiz_notfound: '✘ not found', wiz_detecting_row: 'detecting…',
@@ -1048,7 +1048,7 @@
     toast_detect_fail_short: 'Check failed: {0}',
     log_locale_synced: '[launcher] DSH UI language synced into DSH\'s cordis.patch.yml (legacy settings.yaml written too) — click "Restart" in the toolbar to switch DSH\'s own interface language.',
 
-    // ---------- Node.js minimum version (DSH needs >= 22.19.0; older versions fail to start) ----------
+    // ---------- Node.js minimum version (DSH needs >= 24.22.3; older versions fail to start) ----------
     wiz_node_old_title: '⚠ Node.js version too old',
     wiz_node_old_detail_html: 'Detected Node.js <b>{0}</b>, but DSH requires <b>{1}</b> or newer. DSH fails to start on this version (cryptic errors, or it exits right after launch) — this is not a DSH configuration problem.',
     wiz_node_unknown_note: '(The local Node version string could not be read or parsed — please make sure it is at least the minimum, or DSH may fail to start.)',

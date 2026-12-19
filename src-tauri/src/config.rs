@@ -77,7 +77,7 @@ pub struct Config {
     /// 字段名带 `_enc` 是刻意的：读代码/读配置文件的人一眼就知道它不是一个能直接用的地址。
     pub last_url_enc: String,
     /// 用户「保留过低版本 Node 并继续」的决定记录：内容是当时确认过的**最低版本**
-    /// （如 `22.19.0`）。为空 = 没确认过；与当前 NODE_MIN_VERSION 不同 = 程序把下限
+    /// （如 `24.22.3`）。为空 = 没确认过；与当前 NODE_MIN_VERSION 不同 = 程序把下限
     /// 提高了，需要重新问一次。取值由 remember_node_min_ack 做读取-修改-写回，
     /// 不经过设置页，避免把「一次性确认」变成用户要维护的配置项。
     pub node_min_ack: String,

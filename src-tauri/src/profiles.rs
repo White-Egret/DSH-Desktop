@@ -385,7 +385,7 @@ pub async fn switch_profile(
     //    参数非法时**绝不能**在这里返回 —— 配置还没写、进程还没动，用户的 DSH 原样在跑。
     crate::process::launch_args_for(&name, cfg.port, &cfg.extra_args)?;
 
-    // ⑦ 写配置：单键读改写，不整份覆盖 —— 否则会顺手抹掉 kb_pending /
+    // ⑦ 写配置：单键读改写，不整份覆盖 —— 否则会顺手抹掉 mst_pending /
     //    office_bridge_pending（那些字段的注释里记着真实事故）。
     crate::config::write_config_key(&app, "profile", &name)?;
 

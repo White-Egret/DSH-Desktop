@@ -181,18 +181,25 @@ pub struct Config {
     ///
     /// ⚠ 同样必须走三条防线（照上面两个 pending 字段的真机教训，缺一不可）：
     /// ①本字段（load/save 往返不丢）；②save_config 的「缺字段沿用磁盘值」兜底；
-    /// ③`kb::activate_pending` 的自愈进门（标记丢了，只要 tgz 已释放就照样补注册）。
-    pub kb_pending: String,
-    /// 「最近一次 kb 注册成功」的时刻（UNIX 毫秒的**十进制字符串**）。
+    /// ③`mst::activate_pending` 的自愈进门（标记丢了，只要 tgz 已释放就照样补注册）。
+    ///
+    /// 旧名 `kb_pending` 的兼容：这个块以前叫 kb（知识库），改名 mst 后老配置里
+    /// 那个键不能丢 —— serde alias 让旧键仍能读进来；下次写盘时自然只剩新键。
+    #[serde(alias = "kb_pending")]
+    pub mst_pending: String,
+    /// 「最近一次 mst 注册成功」的时刻（UNIX 毫秒的**十进制字符串**）。
     /// 空串 = 老配置没记过 / 从未注册。
+    ///
+    /// 旧名 `kb_registered_at` 同上，用 serde alias 兼容老配置。
     ///
     /// 用途只有一个：状态文案区分「刚注册、要重启 DSH 才加载」与「DSH 已在
     /// 注册之后启动过、工具真的可调用」—— 判据是 `dsh_started_at >= 本值`。
-    /// 与 kb_pending 同一套单键读-改-写（write_config_key），不是 UI 设置项。
+    /// 与 mst_pending 同一套单键读-改-写（write_config_key），不是 UI 设置项。
     ///
     /// ⚠ 刻意用 String 而不是 u64：`write_config_key` 把值写成 JSON 字符串
     /// （line 1919 的 Value::String），数值字段会整份 config 反序列化失败。
-    pub kb_registered_at: String,
+    #[serde(alias = "kb_registered_at")]
+    pub mst_registered_at: String,
 }
 
 impl Default for Config {
@@ -252,9 +259,9 @@ impl Default for Config {
             office_install_dir: String::new(),
             office_bridge_pending: String::new(),
             // 空 = 没有「待注册」的插件包（见该字段注释；值是逗号分隔的包名列表）
-            kb_pending: String::new(),
-            // 0 = 老配置没记过注册时刻 —— 文案按「已生效」兼容处理（见 kb.rs effective）
-            kb_registered_at: String::new(),
+            mst_pending: String::new(),
+            // 0 = 老配置没记过注册时刻 —— 文案按「已生效」兼容处理（见 mst.rs effective）
+            mst_registered_at: String::new(),
         }
     }
 }
@@ -2170,35 +2177,50 @@ mod tests {
         assert!(c.office_bridge_pending.is_empty());
     }
 
-    /// 验收第 9 条（三根柱子之一）：`kb_pending` 必须是 Config 正式字段。
+    /// 验收第 9 条（三根柱子之一）：`mst_pending` 必须是 Config 正式字段。
     /// 真机教训（2026-10-11，python_bridge_pending）：这个键当初只走单键写入、
     /// 结构体里没有对应字段，于是任何一次「load → 整体写回」都把它当未知键丢弃 ——
     /// 装完即被抹，激活链永远不跑，而且一行日志都没有。
     #[test]
-    fn kb_pending_survives_serialize_roundtrip() {
+    fn mst_pending_survives_serialize_roundtrip() {
         let mut c = Config::default();
-        assert!(c.kb_pending.is_empty(), "默认值必须是「没有 pending」");
+        assert!(c.mst_pending.is_empty(), "默认值必须是「没有 pending」");
         // 部分失败的形状：列表里只剩没装上的那一个
-        c.kb_pending = "dsh-memory2skill".to_string();
+        c.mst_pending = "dsh-memory2skill".to_string();
         let text = serde_json::to_string(&c).expect("serialize Config");
         let back: Config = serde_json::from_str(&text).expect("deserialize Config");
-        assert_eq!(back.kb_pending, "dsh-memory2skill", "pending 必须在整体写盘往返中存活");
+        assert_eq!(back.mst_pending, "dsh-memory2skill", "pending 必须在整体写盘往返中存活");
         // 两个都没装上的形状
-        c.kb_pending = "dsh-tool-search,dsh-memory2skill".to_string();
+        c.mst_pending = "dsh-tool-search,dsh-memory2skill".to_string();
         let back2: Config =
             serde_json::from_str(&serde_json::to_string(&c).unwrap()).expect("roundtrip 2");
-        assert_eq!(back2.kb_pending, "dsh-tool-search,dsh-memory2skill");
+        assert_eq!(back2.mst_pending, "dsh-tool-search,dsh-memory2skill");
     }
 
     #[test]
-    fn legacy_config_without_kb_pending_falls_back_to_empty() {
-        // 老版本 config.json 没有 kb_pending 键：serde(default) 必须兜住，
+    fn legacy_config_without_mst_pending_falls_back_to_empty() {
+        // 老版本 config.json 没有 mst_pending 键：serde(default) 必须兜住，
         // 且回落值是「没有 pending」而不是某个脏包名。
-        // kb_registered_at 同一次加的键：缺失必须回落 0（= 文案按已生效兼容处理）。
+        // mst_registered_at 同一次加的键：缺失必须回落 0（= 文案按已生效兼容处理）。
         let legacy = r#"{"port": 3080, "language": "zh"}"#;
         let c: Config = serde_json::from_str(legacy).expect("legacy config must parse");
-        assert!(c.kb_pending.is_empty());
-        assert_eq!(c.kb_registered_at, "");
+        assert!(c.mst_pending.is_empty());
+        assert_eq!(c.mst_registered_at, "");
+    }
+
+    /// 改名前存下的老配置（kb_pending / kb_registered_at）不能被当成未知键丢掉。
+    /// 块从「知识库」改名成「记忆，技能与工具」时这两个键跟着改名，serde alias
+    /// 就靠这条钉住：老用户的待注册标记与被注册时刻在升级后仍生效，不重装也补注册。
+    #[test]
+    fn legacy_kb_keys_are_aliased_to_mst_fields() {
+        let old = r#"{"port": 3080, "kb_pending": "dsh-memory2skill", "kb_registered_at": "1700000000000"}"#;
+        let c: Config = serde_json::from_str(old).expect("old kb keys must still parse");
+        assert_eq!(c.mst_pending, "dsh-memory2skill");
+        assert_eq!(c.mst_registered_at, "1700000000000");
+        // 序列化只写新名（旧键不再出现），一次写盘就完成改名。
+        let text = serde_json::to_string(&c).unwrap();
+        assert!(text.contains("\"mst_pending\""));
+        assert!(!text.contains("kb_pending"));
     }
 
     // 依赖 Windows 路径语义（盘符 / 反斜杠 / Program Files 环境变量）：

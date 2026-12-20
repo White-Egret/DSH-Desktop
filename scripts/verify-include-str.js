@@ -28,9 +28,9 @@ function readBridgeSource() {
   return fs.readFileSync(file, 'utf8');
 }
 
-/** 读 kb.rs：它是 kb-bundle 那两个 include_bytes!（成品 tgz）声明的唯一来源 */
-function readKbSource() {
-  const file = path.join(ROOT, 'src-tauri', 'src', 'kb.rs');
+/** 读 mst.rs：它是 mst-bundle 那两个 include_bytes!（成品 tgz）声明的唯一来源 */
+function readMstSource() {
+  const file = path.join(ROOT, 'src-tauri', 'src', 'mst.rs');
   return fs.readFileSync(file, 'utf8');
 }
 
@@ -39,7 +39,7 @@ function readKbSource() {
  *
  * `resSub` 是 `src-tauri/resources/` 下的子目录名；`pattern` 必须带一个捕获组，
  * 捕获的就是文件名（不含目录）。`extRe` 是「哪些磁盘文件算数」—— 默认只认脚本与
- * 配置；kb-bundle 那条要认 `.tgz`，否则磁盘上的安装包会被全部滤掉、比对空转。
+ * 配置；mst-bundle 那条要认 `.tgz`，否则磁盘上的安装包会被全部滤掉、比对空转。
  */
 function check(rs, resSub, pattern, note, extRe = /\.(py|json|yml|js)$/) {
   const declared = [...rs.matchAll(pattern)].map((m) => m[1]);
@@ -69,10 +69,10 @@ function check(rs, resSub, pattern, note, extRe = /\.(py|json|yml|js)$/) {
 (function selfTest(rs) {
   const pyPattern = /include_str!\("\.\.\/resources\/py-bridge\/([\w.]+)"\)/g;
   const bundlePattern = /include_str!\("\.\.\/resources\/py-bridge-bundle\/([\w.\-]+)"\)/g;
-  const kbPattern = /include_bytes!\("\.\.\/resources\/kb-bundle\/([\w.\-]+\.tgz)"\)/g;
+  const mstPattern = /include_bytes!\("\.\.\/resources\/mst-bundle\/([\w.\-]+\.tgz)"\)/g;
   const pyHits = [...rs.matchAll(pyPattern)];
   const bundleHits = [...rs.matchAll(bundlePattern)];
-  const kbHits = [...readKbSource().matchAll(kbPattern)];
+  const mstHits = [...readMstSource().matchAll(mstPattern)];
   if (pyHits.length === 0 || bundleHits.length === 0) {
     console.log(
       `FAIL 自测：正则没匹配到任何声明（py-bridge ${pyHits.length} / bundle ${bundleHits.length}）` +
@@ -80,10 +80,10 @@ function check(rs, resSub, pattern, note, extRe = /\.(py|json|yml|js)$/) {
     );
     process.exit(1);
   }
-  // kb-bundle 嵌的是两个成品 tgz（工具层 + 记忆/技能层），少一条就是少装一个插件
-  if (kbHits.length !== 2) {
+  // mst-bundle 嵌的是两个成品 tgz（工具层 + 记忆/技能层），少一条就是少装一个插件
+  if (mstHits.length !== 2) {
     console.log(
-      `FAIL 自测：kb.rs 的 include_bytes! 声明数不对（${kbHits.length}，应为 2）` +
+      `FAIL 自测：mst.rs 的 include_bytes! 声明数不对（${mstHits.length}，应为 2）` +
         ' —— 写法变了就先修正则，别让它空转报 OK',
     );
     process.exit(1);
@@ -105,14 +105,14 @@ const b = check(
   'bundle 注册文件',
 );
 // 「记忆，技能与工具」嵌的是**成品 tgz**（不跑 npm pack），所以这条比对尤其要紧：
-// 换新版安装包 = 往 resources/kb-bundle 丢新 tgz + 改 kb.rs 的 include_bytes! 路径。
+// 换新版安装包 = 往 resources/mst-bundle 丢新 tgz + 改 mst.rs 的 include_bytes! 路径。
 // 只丢文件不改声明时，**编译照样通过**、装出来的 Desktop 会继续安装旧版本，而且没有任何
 // 报错 —— 正是本文件头注说的第二个静默失效方向，只有「比对声明与磁盘」能提前拦住。
 const c = check(
-  readKbSource(),
-  'kb-bundle',
-  /include_bytes!\("\.\.\/resources\/kb-bundle\/([\w.\-]+\.tgz)"\)/g,
-  'kb 安装包（tgz）',
+  readMstSource(),
+  'mst-bundle',
+  /include_bytes!\("\.\.\/resources\/mst-bundle\/([\w.\-]+\.tgz)"\)/g,
+  'mst 安装包（tgz）',
   /\.tgz$/,
 );
 

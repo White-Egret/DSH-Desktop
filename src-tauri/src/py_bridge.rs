@@ -1168,7 +1168,7 @@ fn dsh_home_dir() -> Option<PathBuf> {
 pub(crate) fn probe_profile(app: &AppHandle) -> Option<String> {
     // ① 配置里的 profile（本程序启动 DSH 时用的就是它 —— 比任何猜测都准）。
     //    注意读的是**启动器进程**的配置；DSH 子进程的 env 在父进程里读不到。
-    //    不改这一处的后果最隐蔽：切到 dev 之后 office / py-bridge / kb 三套桥接
+    //    不改这一处的后果最隐蔽：切到 dev 之后 office / py-bridge / mst 三套桥接
     //    仍把插件注册进 profiles\web，新 profile 里一个工具都没有，而界面一切正常。
     let configured = crate::config::active_profile(&crate::config::load(app).profile);
     if profile_name_usable(&configured) {

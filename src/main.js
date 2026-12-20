@@ -1111,9 +1111,9 @@ function onStatus(p) {
     // 只在弹窗**可见**时才问 —— 关着的时候 openManage() 本来就会拉一次，
     // 没必要为每次启动多起一个 Python 探测进程。
     if (!$('manage-modal').classList.contains('hidden')) refreshPythonStatus();
-    // 同一条理由适用于「记忆，技能与工具」：kb::activate_pending 也挂在
+    // 同一条理由适用于「记忆，技能与工具」：mst::activate_pending 也挂在
     // set_status("running") 上，此刻可能刚把两个包补注册进 profile。
-    if (!$('manage-modal').classList.contains('hidden')) refreshKbStatus();
+    if (!$('manage-modal').classList.contains('hidden')) refreshMstStatus();
   }
 
   // 工具栏显示模式重新结算：它依赖「DSH 页面是否已就绪」（见 syncToolbarForStatus）
@@ -1937,9 +1937,9 @@ function applyLanguage(lang) {
   // 「记忆，技能与工具」的状态行与那颗按钮同样是动态文案（合并状态由后端按
   // 当前语言拼好，按钮随 installed 两态切换）：切语言后要重问一次 + 重绘按钮。
   if (!$('manage-modal').classList.contains('hidden')) {
-    refreshKbStatus();
+    refreshMstStatus();
   } else {
-    renderKbButtons();
+    renderMstButtons();
   }
   // 「自动检测」结果行（同在安装/卸载弹窗）：由动态文案拼成，切语言后按缓存重绘；
   // 没有缓存（本次还没点过）就保持隐藏 —— 占位行没有存在的意义。
@@ -2230,7 +2230,7 @@ function openManage() {
   // OnlyOffice 状态（Document Server / 插件 phase）—— 顺带刷新文档桥接状态行
   refreshOfficeStatus();
   // 记忆，技能与工具（dsh-tool-search + dsh-memory2skill 两个包的合并状态）
-  refreshKbStatus();
+  refreshMstStatus();
   // 一键安装还在后台跑（弹窗曾被关掉）：先把进度区按最后的消息摆回来
   if (manageInstall.active) {
     setManageInstallProgress(true, manageInstall.message || t('ver_line_checking'));
@@ -2664,10 +2664,10 @@ let officeCleanupOffered = false;
 
 /// 「记忆，技能与工具」安装任务的会话内状态（与 officeTask 同一分流纪律：
 /// setup-status / setup-result 是全局通道，靠这个标志决定进度落到哪个进度区）。
-const kbTask = { active: false };
-/// 最近一次 kb_status 的快照：按钮两态（安装 ⇄ 卸载）的依据。
+const mstTask = { active: false };
+/// 最近一次 mst_status 的快照：按钮两态（安装 ⇄ 卸载）的依据。
 /// 「工具层就绪」即算已装 —— 记忆层缺失是降级，不是不可用。
-const kbState = { installed: false };
+const mstState = { installed: false };
 
 /// 最近一次 `python_status` 的快照，只给按钮高亮用。
 /// 初始按「什么都没装」处理 —— 与 index.html 里两个按钮的初始 class（基本安装 = 蓝、
@@ -3210,74 +3210,74 @@ async function refreshOfficeBridgeStatus() {
   // 与 Python 块的 refreshBridgeStatus 形状一致，将来拆分探测时不用改调用点。
 }
 
-// ============ 记忆，技能与工具（kb.rs） ============
+// ============ 记忆，技能与工具（mst.rs） ============
 // 一颗按钮一次装两个插件（dsh-tool-search 工具层 + dsh-memory2skill 记忆/技能层）。
 // 与 office / Python 块同一条纪律：**状态文案由后端拼好，前端只显示、不拼句子**
 // （判定条件只有一处定义，避免出现「界面说已激活、其实一个工具都没注册」）。
-// 装/卸共用 setup-status / setup-result 通道，target = "kb"。
+// 装/卸共用 setup-status / setup-result 通道，target = "mst"。
 
-async function refreshKbStatus() {
-  const el = $('kb-status');
+async function refreshMstStatus() {
+  const el = $('mst-status');
   if (!el) return;
   // 安装进行中不去打扰后端（它正忙着），状态行由进度区负责
-  if (!kbTask.active) {
-    el.textContent = t('kb_checking');
+  if (!mstTask.active) {
+    el.textContent = t('mst_checking');
     // 无任务在跑：清掉上一次任务残留的进度区与日志。否则安装完成（尤其「DSH
     // 在跑 → 留 pending」那次）后，「DSH 正在运行…下次进入自动注册」那段进度
     // 文字和黑日志框会一直赖到重启/重开弹窗之后——状态行已更新成「已就绪」，
     // 进度区却停在旧任务。进度区是 transient 的任务反馈，重开弹窗该回干净状态。
-    setKbProgress(false);
-    const log = $('kb-log');
+    setMstProgress(false);
+    const log = $('mst-log');
     if (log) { log.textContent = ''; log.classList.add('hidden'); }
   }
   try {
-    renderKbStatus(await invoke('kb_status'));
+    renderMstStatus(await invoke('mst_status'));
   } catch (e) {
-    el.textContent = t('kb_status_fail', e);
+    el.textContent = t('mst_status_fail', e);
   }
 }
 
-function renderKbStatus(s) {
-  const el = $('kb-status');
+function renderMstStatus(s) {
+  const el = $('mst-status');
   if (!el || !s) return;
   // 工具层就绪（已注册或已写入待注册）即算「已装」：记忆层缺失是降级，
   // 不是整块不可用 —— 按钮该变「卸载…」，而不是让人以为什么都没装。
-  kbState.installed = s.kb_phase === 'active' || s.kb_phase === 'pending-activate';
+  mstState.installed = s.mst_phase === 'active' || s.mst_phase === 'pending-activate';
   // message 是后端按当前语言拼好的合并状态行（部分失败会点名是哪一个包）
   el.textContent = s.message || '';
-  renderKbButtons();
+  renderMstButtons();
 }
 
-function renderKbButtons() {
-  const b = $('btn-kb-install');
+function renderMstButtons() {
+  const b = $('btn-mst-install');
   if (!b) return;
-  if (kbState.installed) {
-    b.textContent = t('btn_kb_uninstall');
+  if (mstState.installed) {
+    b.textContent = t('btn_mst_uninstall');
     b.classList.remove('primary');
     b.classList.add('subtle');
   } else {
-    b.textContent = t('btn_kb_install');
+    b.textContent = t('btn_mst_install');
     b.classList.add('primary');
     b.classList.remove('subtle');
   }
-  // 没有「重新部署」那颗按钮：注册失败由进入 DSH 时的自愈链重试（见 kb.rs 头注）
-  b.disabled = kbTask.active;
+  // 没有「重新部署」那颗按钮：注册失败由进入 DSH 时的自愈链重试（见 mst.rs 头注）
+  b.disabled = mstTask.active;
 }
 
-function setKbProgress(show, text) {
-  const el = $('kb-progress');
+function setMstProgress(show, text) {
+  const el = $('mst-progress');
   if (!el) return;
   el.classList.toggle('hidden', !show);
-  if (text) $('kb-progress-text').textContent = text;
+  if (text) $('mst-progress-text').textContent = text;
 }
 
-function setKbSpinner(show) {
-  const sp = document.querySelector('#kb-progress .spinner');
+function setMstSpinner(show) {
+  const sp = document.querySelector('#mst-progress .spinner');
   if (sp) sp.classList.toggle('hidden', !show);
 }
 
-function appendKbLog(line) {
-  const pre = $('kb-log');
+function appendMstLog(line) {
+  const pre = $('mst-log');
   if (!pre) return;
   pre.classList.remove('hidden');
   pre.textContent += (pre.textContent ? '\n' : '') + line;
@@ -3287,42 +3287,42 @@ function appendKbLog(line) {
   pre.scrollTop = pre.scrollHeight;
 }
 
-async function runKbInstall() {
-  if (kbTask.active) {
-    toast(t('kb_busy'), true);
+async function runMstInstall() {
+  if (mstTask.active) {
+    toast(t('mst_busy'), true);
     return;
   }
-  kbTask.active = true;
-  renderKbButtons();
-  const log = $('kb-log');
+  mstTask.active = true;
+  renderMstButtons();
+  const log = $('mst-log');
   if (log) { log.textContent = ''; log.classList.add('hidden'); }
-  setKbProgress(true, t(kbState.installed ? 'kb_progress_uninstall' : 'kb_progress_install'));
-  setKbSpinner(true);
+  setMstProgress(true, t(mstState.installed ? 'mst_progress_uninstall' : 'mst_progress_install'));
+  setMstSpinner(true);
   try {
     // 同一颗按钮承担装/卸：按当前状态分派，后端内部顺序装两个包，前端不关心几个
-    await invoke(kbState.installed ? 'kb_uninstall' : 'kb_install');
-    // 之后由 setup-status / setup-result（target = "kb"）事件接手
+    await invoke(mstState.installed ? 'mst_uninstall' : 'mst_install');
+    // 之后由 setup-status / setup-result（target = "mst"）事件接手
   } catch (e) {
-    kbTask.active = false;
-    renderKbButtons();
-    setKbSpinner(false);
-    setKbProgress(true, String(e));
-    appendKbLog(String(e));
+    mstTask.active = false;
+    renderMstButtons();
+    setMstSpinner(false);
+    setMstProgress(true, String(e));
+    appendMstLog(String(e));
     toast(String(e), true);
   }
 }
 
-function onKbResult(p) {
-  kbTask.active = false;
-  renderKbButtons();
-  // 先重问状态：refreshKbStatus 在无任务时会清掉残留进度区；放在显示本次结果
+function onMstResult(p) {
+  mstTask.active = false;
+  renderMstButtons();
+  // 先重问状态：refreshMstStatus 在无任务时会清掉残留进度区；放在显示本次结果
   // 之前，避免刚清掉又被盖回。成败都重问：装完按钮变「卸载…」，失败如实报阶段。
-  refreshKbStatus();
+  refreshMstStatus();
   // p.message 由后端生成：部分失败会点名是哪一个包没装上（绝不笼统报成功）
-  const msg = p.message || (p.success ? t('kb_done') : t('kb_fail'));
-  setKbProgress(true, msg);
-  setKbSpinner(false);
-  appendKbLog(msg);
+  const msg = p.message || (p.success ? t('mst_done') : t('mst_fail'));
+  setMstProgress(true, msg);
+  setMstSpinner(false);
+  appendMstLog(msg);
   toast(msg, !p.success);
 }
 
@@ -4398,9 +4398,9 @@ function setWizProgress(show, text) {
 function onSetupStatus(p) {
   // 首选项的「记忆，技能与工具」任务在跑时，进度归它（三块共用后端 setup_busy，
   // 同一时刻只有一个任务在跑，所以按 active 标志分流是安全的）
-  if (kbTask.active) {
-    setKbProgress(true, p.message);
-    appendKbLog(p.message);
+  if (mstTask.active) {
+    setMstProgress(true, p.message);
+    appendMstLog(p.message);
     return;
   }
   // 首选项的 OnlyOffice 安装任务在跑时，进度归它（与 Python 共用后端 setup_busy，
@@ -4433,9 +4433,9 @@ function onSetupStatus(p) {
 }
 
 function onSetupResult(p) {
-  // 「安装/卸载」里发起的记忆/技能/工具安装/卸载：进度区在本弹窗的 kb-block 里
-  if (p.target === 'kb') {
-    onKbResult(p);
+  // 「安装/卸载」里发起的记忆/技能/工具安装/卸载：进度区在本弹窗的 mst-block 里
+  if (p.target === 'mst') {
+    onMstResult(p);
     return;
   }
   // 首选项里发起的 OnlyOffice 安装/卸载/清扫：进度区在设置页里，与向导无关
@@ -4759,9 +4759,9 @@ function bindUI() {
     hideModal('office-uninstall-modal');
     startOfficeUninstall();
   };
-  // 记忆，技能与工具：一颗按钮装两个插件（装/卸在函数内按 kbState.installed 分派）。
-  // 刻意没有第二颗「重新部署」—— 注册失败由进入 DSH 时的自愈链重试（见 kb.rs 头注）。
-  $('btn-kb-install').onclick = runKbInstall;
+  // 记忆，技能与工具：一颗按钮装两个插件（装/卸在函数内按 mstState.installed 分派）。
+  // 刻意没有第二颗「重新部署」—— 注册失败由进入 DSH 时的自愈链重试（见 mst.rs 头注）。
+  $('btn-mst-install').onclick = runMstInstall;
 
   // 检测全局包名
   $('btn-detect-package').onclick = async () => {

@@ -152,8 +152,11 @@ def make_restricted_builtins() -> dict:
         "没有 `result` 时返回 stdout 捕获。"
         "可用库：markitdown、docx、pptx、openpyxl、xlsxwriter、PIL、lxml 与常用标准库；"
         "装了 pandas / numpy / scipy / matplotlib / sklearn 也会自动放行。"
-        "**禁止** os / sys / subprocess / socket / shutil / ctypes / importlib / 路径读写 "
-        "以及 eval/exec/compile/open —— 它们一律 ImportError。"
+        "**禁止**导入 os / sys / subprocess / socket / shutil / ctypes / importlib / io / pathlib "
+        "等系统、网络与路径模块（会抛 SandboxImportBlocked，它是 ImportError 的子类）；"
+        "eval / exec / compile 等内置已被移除，__import__ 也被替换为只按白名单放行的版本。"
+        "**可以**用内置 `open` 与白名单里的办公/文档库按路径读写文件；"
+        "沙箱**不是文件权限边界**（文件权限归 DSH 自己的沙箱/审批层）。"
         "结果会自动截断：超长时只回预览（DataFrame 取 head + 摘要）。"
         "异常会变成 {ok: false, error}，不会让桥接进程退出。"
     ),

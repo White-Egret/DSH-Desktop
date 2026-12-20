@@ -136,8 +136,10 @@ def _capabilities_section_placeholder():
         "read_excel_data / create_styled_excel、read_docx_text / generate_word_report、"
         "read_pptx_outline / add_resized_image_to_pptx、get_python_environment_info、"
         "execute_python_sandbox。"
-        "约定：execute_python_sandbox 里把结果赋给 `result`；可用库见工具描述，"
-        "os / sys / subprocess / 网络 / 文件读写一律被拦截。"
+        "约定：execute_python_sandbox 里把结果赋给 `result`；可用库见工具描述。"
+        "沙箱禁止导入 os / sys / subprocess / socket / io / pathlib 等系统、网络与路径模块，"
+        "并移除 eval / exec / compile 等危险内置；"
+        "白名单文档库与内置 `open` 可以按路径读写文件 —— 沙箱不是文件权限边界。"
         "所有工具的正文字段超过长度上限时只返回摘要与文件路径，需要全文请自行读该文件。"
     )
 
@@ -165,9 +167,10 @@ def capability_prompt_text() -> str:
         f"当前可用库：{have}。\n"
         f"未安装（如需请让用户在首选项「Python 环境」里安装）：{absent}。\n"
         "文档 → Markdown 请用 convert_file_to_markdown（只接受本机路径，不接受 URL）。\n"
-        "需要这些工具覆盖不到的逻辑时用 execute_python_sandbox：把结果赋给 `result`，"
-        "沙箱禁止 os / sys / subprocess / 网络 / 文件读写，"
-        "但放行常见标准库与已安装的数据分析库。\n"
+        "需要这些工具覆盖不到的逻辑时用 execute_python_sandbox：把结果赋给 `result`。"
+        "沙箱禁止导入 os / sys / subprocess / socket / io / pathlib 等系统、网络与路径模块；"
+        "白名单文档库和内置 `open` 可以按路径读写文件（沙箱不是文件权限边界），"
+        "并放行常见纯计算标准库与已安装的数据分析库。\n"
         "拿不准当前环境时，先调 get_python_environment_info 查一次，不要凭猜测使用库名。\n"
         "所有工具返回超长正文时只给摘要 + 文件路径；需要全文请用文件读取工具打开该文件。"
     )

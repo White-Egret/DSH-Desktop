@@ -513,8 +513,23 @@ pub fn open_profiles_dir(app: AppHandle) -> Result<(), String> {
 ///
 /// 命令是 `async` 的：它跑一个最长 120 秒的子进程，同步命令会被放在主线程上，
 /// 整个窗口冻结 2 分钟。
+/// 新建 Profile 的返回：建好的列表项 + 逐项能力注册结果。
+#[derive(Serialize)]
+pub struct CreateProfileReport {
+    /// 建好之后的列表项（`bundle_count` 是**能力注册之后**的数量）
+    pub profile: ProfileListItem,
+    /// 逐项结果；没勾任何能力时是空数组
+    pub capabilities: Vec<crate::capabilities::CapabilityResult>,
+}
+
 #[tauri::command]
-pub async fn create_profile(app: AppHandle, name: String) -> Result<ProfileListItem, String> {
+pub async fn create_profile(
+    app: AppHandle,
+    name: String,
+    // `Option` 而不是 `Vec`：前端漏传时按"什么都不勾"处理，
+    // 不要因为一个缺字段让整条命令反序列化失败（多词参数名的坑见 restart_dsh 的注释）。
+    capabilities: Option<Vec<String>>,
+) -> Result<CreateProfileReport, String> {
     // ① 严格名校验：每条拒因映射到一条能照着做的文案
     if let Err(e) = validate_new_name(&name) {
         return Err(match e {
@@ -529,6 +544,10 @@ pub async fn create_profile(app: AppHandle, name: String) -> Result<ProfileListI
             NewNameError::Uppercase => i18n::t("err_profile_new_uppercase").to_string(),
         });
     }
+    // ①-b 能力 id 必须在注册表里 —— 必须排在建目录**之前**，
+    //      否则拼错一个 id 却留下半个 profile。
+    let caps = capabilities.unwrap_or_default();
+    crate::capabilities::validate_ids(&caps)?;
 
     // ②③ 家目录 + 「目录已存在」预检（绝不能省，见函数头）
     let cfg = crate::config::load(&app);
@@ -590,15 +609,24 @@ pub async fn create_profile(app: AppHandle, name: String) -> Result<ProfileListI
     let _ = crate::config::sync_dsh_locale(&home, &name, &cfg.language);
     let _ = crate::config::sync_dsh_theme(&home, &name, &cfg.appearance);
 
+    // ⑧-b 预装能力：逐项注册，失败不影响 profile 本身（用户可在交付报告里看到哪项没装上，
+    //      也可以之后归档重来）。注册会往新 profile 的 package.json 里加 bundle 与依赖。
+    let results = crate::capabilities::register_selected(&app, &name, &caps);
+
     // ⑨ 托盘与下拉都要看到它
     crate::rebuild_tray(&app);
     process::log_launcher(&app, &i18n::fmt("log_profile_created", &[&name]));
-    Ok(ProfileListItem {
-        bundle_count: bundles.len(),
-        active: false,
-        can_archive: true,
-        has_web_app: true,
-        name,
+    // bundle_count 必须**注册之后**重新读，否则界面显示的是「2 个插件包」而实际已经 5 个
+    let final_bundles = read_bundles(&pkg);
+    Ok(CreateProfileReport {
+        profile: ProfileListItem {
+            bundle_count: final_bundles.len(),
+            active: false,
+            can_archive: true,
+            has_web_app: is_web_capable(&final_bundles),
+            name,
+        },
+        capabilities: results,
     })
 }
 

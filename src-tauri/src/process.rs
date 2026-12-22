@@ -2010,6 +2010,16 @@ fn register_pending_office_before_start(app: &AppHandle) {
     if !config::read_config_flag(app, "office_bridge_pending") {
         return;
     }
+    // pending 是给别的 profile 留的：这里不该动状态行，也不该去激活。
+    // activate_pending 内部还会再校验一次（那道是权威；这里只是让「启动中」的文案不撒谎）。
+    {
+        let cfg = config::load(app);
+        let target = cfg.bridges_pending_profile.trim().to_string();
+        let current = config::active_profile(&cfg.profile);
+        if !target.is_empty() && target != current {
+            return;
+        }
+    }
     set_status(
         app,
         "starting",
@@ -2081,6 +2091,15 @@ where
 fn register_pending_mst_before_start(app: &AppHandle) {
     // 读一次列表交给 preboot_mst 裁决：空 → Skipped，连状态行都不碰。
     let pending = crate::mst::pending_list(app);
+    // pending 是给别的 profile 留的：同样不动状态行、不去激活（权威校验在 activate_pending）。
+    if !pending.is_empty() {
+        let cfg = config::load(app);
+        let target = cfg.bridges_pending_profile.trim().to_string();
+        let current = config::active_profile(&cfg.profile);
+        if !target.is_empty() && target != current {
+            return;
+        }
+    }
     let outcome = preboot_mst(&pending, || {
         // 只有真有活时才走到这里：先让状态行说实话，再真去注册
         set_status(
@@ -3402,6 +3421,14 @@ pub fn save_config(app: AppHandle, config: Config) -> Result<ConfigReport, Strin
     // 「等下次进入 DSH 再注册」的标记就被抹掉（真机教训见 Config::mst_pending 注释）。
     if config.mst_pending.trim().is_empty() && !old_cfg.mst_pending.trim().is_empty() {
         config.mst_pending = old_cfg.mst_pending.clone();
+    }
+    // 「能力 pending 的目标 profile」：同样不是设置页字段（前端提交的 Config 里不带它），
+    // 缺了必须沿用磁盘值 —— 否则用户点一次「保存首选项」，目标记录就被抹掉，
+    // 安装时留下的 pending 会退回「谁启动谁消费」的旧行为（§2.1b）。
+    if config.bridges_pending_profile.trim().is_empty()
+        && !old_cfg.bridges_pending_profile.trim().is_empty()
+    {
+        config.bridges_pending_profile = old_cfg.bridges_pending_profile.clone();
     }
     // Profile 不是设置页字段（P3 之前前端提交的 Config 里根本没有它）。
     //

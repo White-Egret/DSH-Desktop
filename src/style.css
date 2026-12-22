@@ -1384,3 +1384,8 @@ body.safe-mode #btn-safe {
   text-align: center;
   color: var(--text-dim);
 }
+
+/* 新建 Profile / 装能力 的勾选组（一组竖排；.field-switch 是整行开关，形状不同） */
+.profile-caps { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 2px; }
+.profile-caps label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.profile-caps .hint { margin: 0; }

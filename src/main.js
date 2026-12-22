@@ -231,7 +231,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- 模态框（打开时隐藏内嵌 DSH webview，避免其盖住弹窗） ----------
 
-const MODALS = ['settings-modal', 'manage-modal', 'log-modal', 'update-modal', 'safe-modal', 'safe-verify-modal', 'uninstall-modal', 'uninstall-pnpm-modal', 'exit-confirm-modal', 'restart-confirm-modal', 'profile-new-modal', 'profile-archive-modal'];
+const MODALS = ['settings-modal', 'manage-modal', 'log-modal', 'update-modal', 'safe-modal', 'safe-verify-modal', 'uninstall-modal', 'uninstall-pnpm-modal', 'exit-confirm-modal', 'restart-confirm-modal', 'profile-new-modal', 'profile-archive-modal', 'profile-caps-modal'];
 
 function anyModalOpen() {
   return MODALS.some((m) => !$(m).classList.contains('hidden'));
@@ -1622,12 +1622,57 @@ async function onProfileChange() {
 // （create_profile 预检「目录已存在」，archive_profile 拒绝当前项与内置模板），
 // 前端只负责收集输入与如实显示结果。
 
+// ---------- 桌面能力（P5：新建时预装 / 设置页补装） ----------
+//
+// 表驱动：能力清单只有后端 capabilities.rs 一份。前端**不认识任何具体 id**
+// （标签走 t('cap_' + c.id)，默认勾选走 c.default_checked），新增一项能力时这里不用改。
+
+/// 渲染一组能力勾选框。`mode` = 'create' | 'apply'：
+///   - create：可勾可取消；新 profile 恒未装，`installed` 忽略。**默认勾选读后端的
+///     `default_checked`**；但**不可用的项不能勾上**（勾了必然安装失败），保持未勾+置灰；
+///   - apply：已装的勾上并禁用（不能重复装），不可用的禁用并带原因；`default_checked` 不参与。
+function renderCapabilityList(box, list, mode) {
+  box.textContent = '';
+  for (const c of list) {
+    const label = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.dataset.cap = c.id; // id 只作数据传递，不参与任何判断
+    cb.checked = mode === 'create'
+      ? (!!c.default_checked && !!c.available)
+      : !!c.installed;
+    cb.disabled = !c.available || (mode === 'apply' && !!c.installed);
+    const text = document.createElement('span');
+    const labelText = t('cap_' + c.id);
+    text.textContent = c.available ? labelText : `${labelText}（${c.reason}）`;
+    label.append(cb, text);
+    box.append(label);
+  }
+}
+
+/// 拉能力清单并渲染到新建框。
+async function loadProfileCapabilities() {
+  const box = $('profile-new-caps');
+  if (!box) return;
+  try {
+    renderCapabilityList(box, await invoke('list_desktop_capabilities'), 'create');
+  } catch (e) {
+    box.textContent = '';
+    const err = document.createElement('div');
+    err.className = 'hint';
+    err.textContent = t('profile_caps_load_fail', String(e));
+    box.append(err);
+  }
+}
+
 /// 新建框：清空输入 → 打开 → 聚焦（回车即提交，见接线处）。
 function openProfileNewModal() {
   const input = $('profile-new-name');
   if (input) input.value = '';
   showModal('profile-new-modal');
   if (input) input.focus();
+  // 不 await：弹窗先出来，清单随后填上；失败在容器里显示
+  loadProfileCapabilities();
 }
 
 async function submitProfileNew() {
@@ -1642,15 +1687,74 @@ async function submitProfileNew() {
   }
   ok.disabled = true;
   try {
-    await invoke('create_profile', { name });
+    const capabilities = [...document.querySelectorAll('#profile-new-caps input[data-cap]:checked')]
+      .map((el) => el.dataset.cap);
+    const report = await invoke('create_profile', { name, capabilities });
     hideModal('profile-new-modal');
-    toast(t('toast_profile_created', name));
+    const failed = (report.capabilities || []).filter((c) => !c.ok);
+    if (failed.length) {
+      // 建是建成了，但预装失败 —— 必须说清楚，别让用户以为勾了就一定装上
+      toast(t('toast_profile_caps_partial', name, failed.map((c) => c.id).join(', ')), true);
+    } else {
+      toast(t('toast_profile_created', name));
+    }
   } catch (e) {
     // 失败**不关弹窗**：用户改个名字就能再试，不必重新打开
     toast(String(e), true);
   } finally {
     ok.disabled = false;
     await refreshProfileSelect();
+  }
+}
+
+// ---------- 设置页：给已存在的 profile 补装能力 ----------
+
+/// 缓存最近一次能力清单：切语言时按它重画，**不重新拉取**（重拉会重置用户的勾选）。
+let lastCaps = [];
+
+async function openProfileCapsModal() {
+  let list;
+  try {
+    list = await invoke('list_desktop_capabilities');
+  } catch (e) {
+    toast(String(e), true);
+    return;
+  }
+  lastCaps = list;
+  const active = (config && config.profile) || 'web';
+  $('profile-caps-target').textContent = t('profile_caps_target', active);
+  // 与新建框共用同一个渲染器（mode='apply'）：已装勾上并置灰、不可用置灰并带原因。
+  // 两份渲染会在"已装项要不要置灰"这种细节上分叉。
+  renderCapabilityList($('profile-caps-list'), list, 'apply');
+  showModal('profile-caps-modal');
+}
+
+async function submitProfileCaps() {
+  const ok = $('btn-profile-caps-ok');
+  if (ok.disabled) return;
+  const capabilities = [...document.querySelectorAll('#profile-caps-list input[data-cap]:not(:disabled):checked')]
+    .map((el) => el.dataset.cap);
+  if (!capabilities.length) {
+    toast(t('profile_caps_none_selected'), true);
+    return;
+  }
+  const active = (config && config.profile) || 'web';
+  ok.disabled = true;
+  try {
+    const report = await invoke('install_capabilities', { capabilities });
+    const failed = (report.results || []).filter((c) => !c.ok);
+    if (failed.length) {
+      toast(t('toast_profile_caps_partial', active, failed.map((c) => c.id).join(', ')), true);
+    } else {
+      toast(t('toast_profile_caps_installed', active));
+    }
+    hideModal('profile-caps-modal');
+    await refreshProfileSelect();
+  } catch (e) {
+    // 失败不关弹窗：用户能看到原因，改天再试
+    toast(String(e), true);
+  } finally {
+    ok.disabled = false;
   }
 }
 
@@ -1974,7 +2078,16 @@ function applyLanguage(lang) {
         }
       }).catch(() => {});
     }
+    // 装能力弹窗：用缓存的 lastCaps 重画（不重新拉取，否则会重置用户的勾选）
+    if (!$('profile-caps-modal').classList.contains('hidden')) {
+      $('profile-caps-target').textContent =
+        t('profile_caps_target', (config && config.profile) || 'web');
+      renderCapabilityList($('profile-caps-list'), lastCaps, 'apply');
+    }
   }
+  // 新建框开着时重画能力清单（文案是动态拼的，applyDom 管不到）。
+  // 这里必须重新拉：新建框刚打开时可能还没拿到清单。
+  if (!$('profile-new-modal').classList.contains('hidden')) loadProfileCapabilities();
   // 「Node.js，pnpm与DSH」块的版本行与安装/卸载切换同理：整行由动态文案拼成、
   // 按钮显隐由检测结果决定，都不挂 data-i18n —— 切语言后按缓存重绘；
   // 连检测缓存都没有时版本行退回「正在读取」占位（新语言）
@@ -4577,6 +4690,10 @@ function bindUI() {
   $('btn-profile-archive').onclick = () => openProfileArchiveModal();
   $('btn-profile-archive-cancel').onclick = () => hideModal('profile-archive-modal');
   $('btn-profile-archive-ok').onclick = () => submitProfileArchive();
+  // 装能力（P5）
+  $('btn-profile-caps').onclick = () => openProfileCapsModal();
+  $('btn-profile-caps-cancel').onclick = () => hideModal('profile-caps-modal');
+  $('btn-profile-caps-ok').onclick = () => submitProfileCaps();
   $('btn-close-log').onclick = () => hideModal('log-modal');
   $('btn-clear-log').onclick = () => { logBody.innerHTML = ''; };
   $('btn-cancel-update').onclick = () => hideModal('update-modal');

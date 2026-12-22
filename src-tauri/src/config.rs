@@ -51,6 +51,15 @@ pub struct Config {
     /// 里的 `"web"`。所以真正兜底的是 `config::active_profile()`，`Default` 里的值
     /// 只服务全新环境。
     pub profile: String,
+    /// 能力 pending 的目标 profile：安装那一刻记下「这些 pending 是给谁的」。
+    /// 三个能力（python_bridge_pending / office_bridge_pending / mst_pending）共用一份
+    /// （同一次安装动作、同一个当前 profile）。
+    ///
+    /// 为什么需要：pending 是全局标记，没有「这是给哪个 profile 装的」。在 web 里装能力
+    /// （DSH 在跑 → 只写 pending）→ 还没重启就切到 devdemo → DSH 以 devdemo 重启 →
+    /// activate_pending 把 pending 消费在 devdemo 上，web 永远没装上。
+    /// 空串 = 老配置没有这个键，按旧行为处理（谁启动谁消费），只会在升级后的第一次出现。
+    pub bridges_pending_profile: String,
     /// DSH 的 npm 包名（用于 `npm view <name> dist-tags` 与更新命令）
     pub package_name: String,
     /// 等待 DSH 就绪的超时时间（秒）；0 = 一直等待（只要 DSH 进程还活着）
@@ -262,6 +271,8 @@ impl Default for Config {
             mst_pending: String::new(),
             // 0 = 老配置没记过注册时刻 —— 文案按「已生效」兼容处理（见 mst.rs effective）
             mst_registered_at: String::new(),
+            // 空 = 没有「这次 pending 是给谁的」记录（老配置 / 从未写过）
+            bridges_pending_profile: String::new(),
         }
     }
 }

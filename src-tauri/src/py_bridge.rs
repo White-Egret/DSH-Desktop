@@ -305,7 +305,15 @@ fn bridge_phase_message(phase: BridgePhase, pending: bool, profile: Option<&str>
     match phase {
         BridgePhase::NotInstalled => i18n::t("py_bridge_not_installed").to_string(),
         BridgePhase::NeedsRelease => i18n::t("py_bridge_needs_release").to_string(),
-        BridgePhase::PendingActivate => i18n::t("py_bridge_pending_activate").to_string(),
+        BridgePhase::PendingActivate => {
+            // 去掉 released 进门条件后，一个「全局装了、当前 profile 没有」的 profile 会
+            // **永远**停在 PendingActivate —— 只有真挂着 pending 才能说「会自动激活」。
+            if pending {
+                i18n::t("py_bridge_pending_activate").to_string()
+            } else {
+                i18n::t("py_bridge_not_in_profile").to_string()
+            }
+        }
         BridgePhase::Active => {
             if pending {
                 let name = profile.unwrap_or("");
@@ -655,8 +663,27 @@ pub fn activate_pending(app: &AppHandle) -> Option<String> {
         .as_deref()
         .map(bundle_registered)
         .unwrap_or(false);
-    if !pending_flag && !released && !registered_somewhere {
+    // 只处理「明确要求注册」（pending）或「本来就有、需要修」（registered）。
+    // `released` 不再单独作为进门条件：它是全局事实（代码在 %APPDATA%），
+    // 多 profile 之后会变成「每个新 profile 都被自动播种」——devdemo 就是这么长出来的。
+    // 2026-10-18 那条自愈（用户删 %APPDATA%、profile 里旧副本还在）由 registered 分支覆盖。
+    if !pending_flag && !registered_somewhere {
         return None;
+    }
+    // pending 是全局标记，但注册必须落在**当初安装时的那个 profile**。
+    // 不校验就会出现「在 web 装、切到 devdemo 重启 → 装进 devdemo，web 反而没有」。
+    if pending_flag {
+        let cfg = config::load(app);
+        let target = cfg.bridges_pending_profile.trim().to_string();
+        let current = crate::config::active_profile(&cfg.profile);
+        if !target.is_empty() && target != current {
+            // 不是给这个 profile 的，原样留给目标 profile —— 并留一行日志（验收第 7 条要读）
+            logger::append_line(
+                &logger::desktop_log_path(app),
+                &format!("[py-bridge] pending 目标为 {target}，当前 profile 是 {current}，跳过（留给目标 profile）"),
+            );
+            return None;
+        }
     }
     let Some(py) = detect::find_python() else {
         // 能走到这里说明至少有一条成立，却找不到 Python：
@@ -1014,6 +1041,28 @@ fn register_bundle(app: &AppHandle, profile: &str, bun: &Path) -> Result<(), Str
     )
 }
 
+/// 这项能力现在能不能装进某个 profile（全局已装好、代码已释放、解释器在）。
+/// Err 是 i18n key（不可用的原因），由 capabilities.rs 统一取文案。
+pub(crate) fn capability_available(app: &AppHandle) -> Result<(), &'static str> {
+    if detect::find_python().is_none() {
+        return Err("cap_py_no_python");
+    }
+    let bd = bridge_dir(&config::config_dir(app));
+    if !bd.join("bridge_entry.py").is_file() {
+        return Err("cap_py_not_released");
+    }
+    Ok(())
+}
+
+/// 把 Python 桥接注册进指定 profile（不做 pending、不探测当前 profile）。
+pub(crate) fn ensure_registered_in_profile(app: &AppHandle, profile: &str) -> Result<(), String> {
+    if !profile_name_usable(profile) {
+        return Err(i18n::fmt("py_bridge_bad_profile", &[&profile.to_string()]));
+    }
+    let bun = bundle_dir(&config::config_dir(app));
+    register_bundle(app, profile, &bun)
+}
+
 /// 在 bundle 目录里跑 `npm pack`，返回产出的 tgz 路径。
 ///
 /// 为什么不是自己 zip：tgz 的目录结构、`package/` 前缀、完整性字段都对 npm 的
@@ -1266,7 +1315,13 @@ pub(crate) fn dsh_port_busy(app: &AppHandle) -> bool {
 // ---------- pending 标记 ----------
 
 fn set_pending(app: &AppHandle, value: &str) -> Result<(), String> {
-    config::write_config_key(app, PENDING_KEY, value)
+    config::write_config_key(app, PENDING_KEY, value)?;
+    // 记下这次 pending 是给哪个 profile 的 —— 注册时只允许它来消费（§2.1b）。
+    if !value.trim().is_empty() {
+        let target = crate::config::active_profile(&crate::config::load(app).profile);
+        let _ = config::write_config_key(app, "bridges_pending_profile", &target);
+    }
+    Ok(())
 }
 
 fn clear_pending(app: &AppHandle) {

@@ -318,7 +318,13 @@ pub fn mst_merged_message(
             i18n::fmt("mst_msg_both_ready", &[&prof])
         }
     } else if both_deferred {
-        i18n::fmt("mst_msg_pending_activate", &[&prof])
+        // 去掉 released 进门条件后，没有 pending 的「两个都没进 profile」不再是
+        // 「等下次进入自动生效」，而是「全局已装好、当前 profile 没注册」。
+        if mst_pending || memory_pending {
+            i18n::fmt("mst_msg_pending_activate", &[&prof])
+        } else {
+            i18n::fmt("mst_msg_not_in_profile", &[&prof])
+        }
     } else if mst_ready && memory == MstPhase::NotInstalled {
         i18n::fmt("mst_msg_tool_only", &[&prof])
     } else if memory_ready && mst == MstPhase::NotInstalled {
@@ -433,7 +439,13 @@ pub(crate) fn pending_list(app: &AppHandle) -> Vec<String> {
 /// 写 pending 列表（`write_config_key` 单键读-改-写，绝不整份覆盖别的设置）；
 /// 空列表 = 清除标记。
 fn write_pending_list(app: &AppHandle, list: &[String]) -> Result<(), String> {
-    config::write_config_key(app, PENDING_KEY, &list.join(","))
+    config::write_config_key(app, PENDING_KEY, &list.join(","))?;
+    // 记下这次 pending 是给哪个 profile 的（只在真有 pending 时；写空列表=清除，不动目标）。
+    if !list.is_empty() {
+        let target = crate::config::active_profile(&crate::config::load(app).profile);
+        let _ = config::write_config_key(app, "bridges_pending_profile", &target);
+    }
+    Ok(())
 }
 
 /// 把「这次已经装好的包」从 pending 里去掉，失败的那个留着等下次自愈重试。
@@ -812,6 +824,20 @@ pub fn activate_pending(app: &AppHandle) -> Option<String> {
     let any_pending = MST_PACKAGES
         .iter()
         .any(|(pkg, _)| pending.iter().any(|q| q.as_str() == *pkg));
+    // pending 是全局标记，但注册必须落在**当初安装时的那个 profile**（§2.1b）。
+    // 放在补释放之前：目标不匹配时连盘都不该写。
+    if any_pending {
+        let cfg = config::load(app);
+        let target = cfg.bridges_pending_profile.trim().to_string();
+        let current = crate::config::active_profile(&cfg.profile);
+        if !target.is_empty() && target != current {
+            log_line(
+                app,
+                &format!("pending 目标为 {target}，当前 profile 是 {current}，跳过（留给目标 profile）"),
+            );
+            return None;
+        }
+    }
     let mut release_line: Option<String> = None;
     let released = if needs_rerelease(released, any_registered, any_pending) {
         match release_bundles(&bun) {
@@ -835,11 +861,14 @@ pub fn activate_pending(app: &AppHandle) -> Option<String> {
 
     // 自愈进门（方案 8.7 的第三道防线）：pending 标记丢了也要补注册 ——
     // 判据是「tgz 已释放、profile 里却没有这个包」。
+    //
+    // ⚠ P5：只保留 pending。原来还有 `|| (released && !registered_of(pkg))` 一支，
+    // 那是「自愈播种」——多 profile 之后 `released` 是全局事实，对每个新 profile 都成立，
+    // 于是新建的 profile 一启动就被塞进两个包（devdemo 就是这么长出来的）。
+    // 去掉之后能力只进「明确要求它」的 profile（新建时勾选 / 设置页「装能力…」）。
     let todo: Vec<&'static str> = MST_PACKAGES
         .iter()
-        .filter(|(pkg, _)| {
-            pending.iter().any(|q| q.as_str() == *pkg) || (released && !registered_of(pkg))
-        })
+        .filter(|(pkg, _)| pending.iter().any(|q| q.as_str() == *pkg))
         .map(|(pkg, _)| *pkg)
         .collect();
     if todo.is_empty() {
@@ -901,6 +930,46 @@ pub fn activate_pending(app: &AppHandle) -> Option<String> {
         None
     } else {
         Some(i18n::fmt("mst_activate_done", &[&done.join(" / "), &profile]))
+    }
+}
+
+// ---------- 能力注册（capabilities.rs 用；不做 pending、不探测当前 profile） ----------
+
+/// 这项能力现在能不能装进某个 profile（两个 tgz 已释放）。
+/// Err 是 i18n key，由 capabilities.rs 统一取文案。
+pub(crate) fn capability_available(app: &AppHandle) -> Result<(), &'static str> {
+    if !bundle_released(&bundle_dir(&config::config_dir(app))) {
+        return Err("cap_mst_not_released");
+    }
+    Ok(())
+}
+
+/// 把「记忆，技能与工具」的两个包注册进指定 profile。
+///
+/// 顺序走 `MST_PACKAGES`（先 dsh-tool-search、后 dsh-memory2skill）。
+pub(crate) fn ensure_registered_in_profile(app: &AppHandle, profile: &str) -> Result<(), String> {
+    if !crate::py_bridge::profile_name_usable(profile) {
+        return Err(i18n::fmt("mst_bad_profile", &[&profile]));
+    }
+    let bun = bundle_dir(&config::config_dir(app));
+    let mut errs: Vec<String> = Vec::new();
+    for (pkg, tgz) in MST_PACKAGES {
+        if let Err(e) = register_mst_package(app, profile, &bun.join(tgz)) {
+            errs.push(format!("{pkg}: {e}"));
+        }
+    }
+    if errs.is_empty() {
+        // 只有装进「当前 active profile」时才更新 registered_at：它是全局的，用来判断
+        // 正在跑的 DSH 是否已加载这次注册（见 mst_status_blocking）。新建另一个 profile
+        // 时不该把当前 profile 的状态文案改成「重启后生效」；切到新 profile 时 DSH 会重启，
+        // 启动时刻自然晚于旧 registered_at。
+        let current = crate::config::active_profile(&config::load(app).profile);
+        if profile == current {
+            touch_registered_at(app);
+        }
+        Ok(())
+    } else {
+        Err(errs.join(" / "))
     }
 }
 
@@ -1003,6 +1072,24 @@ mod tests {
         );
         assert!(deferred.contains("进入 DSH 后生效"), "实际：{deferred}");
         assert!(!deferred.contains("已就绪"), "没注册不得说就绪：{deferred}");
+        // P5：两个都已释放、但**没有 pending** —— 这不是「等下次进入自动生效」，
+        // 而是「全局已装好、当前 profile 没注册」（去掉 released 进门条件后的新语义）。
+        let not_in_profile = mst_merged_message(
+            MstPhase::PendingActivate,
+            false,
+            MstPhase::PendingActivate,
+            false,
+            Some("web"),
+            false,
+        );
+        assert!(
+            not_in_profile.contains("当前 Profile 没有注册"),
+            "没有 pending 时必须说「没注册」而不是「自动激活」：{not_in_profile}"
+        );
+        assert!(
+            !not_in_profile.contains("进入 DSH 后生效"),
+            "没有 pending 还承诺自动生效就是撒谎：{not_in_profile}"
+        );
     }
 
     /// 「两个都 ready」的文案必须区分「这次注册已被当前 DSH 加载」与否：

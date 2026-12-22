@@ -276,6 +276,18 @@ pub fn t(key: &str) -> &'static str {
         "err_profile_archive_fail" => if en { "Failed to archive: {0}" } else { "归档失败：{0}" },
         "log_profile_created" => if en { "[launcher] Profile created: {0}" } else { "[launcher] Profile 已新建：{0}" },
         "log_profile_archived" => if en { "[launcher] Profile archived: {0} → {1}" } else { "[launcher] Profile 已归档：{0} → {1}" },
+        // ---------- 桌面能力（P5：新建时预装 / 设置页补装） ----------
+        "cap_py_no_python" => if en { "Python not found" } else { "未检测到 Python" },
+        "cap_py_not_released" => if en { "Python office kit is not installed" } else { "未安装 Python 办公包" },
+        "cap_office_not_installed" => if en { "OnlyOffice is not installed" } else { "未安装 OnlyOffice" },
+        "cap_office_not_released" => if en { "Office bridge is not installed" } else { "未安装 Office 桥接" },
+        "cap_mst_not_released" => if en { "Memory, skills & tools are not installed" } else { "未安装记忆，技能与工具" },
+        "err_capability_unknown" => if en { "Unknown capability: {0}" } else { "未知的预装能力：{0}" },
+        "err_caps_active_tasks" => if en { "{0} task(s) are running; wait for them before installing" } else { "当前有 {0} 个任务在运行，先等它们结束再装" },
+        // 三条「已装但当前 profile 没有」的诚实文案（P5 去掉 released 进门条件后必需）
+        "py_bridge_not_in_profile" => if en { "Installed, but not registered in this profile; pick it under \"Pre-installed capabilities\" when creating one, or use \"Add capabilities…\" in Settings" } else { "已安装，但当前 Profile 没有注册；新建 Profile 时可在「预装能力」里勾选，或到设置页点「装能力…」补装" },
+        "office_bridge_not_in_profile" => if en { "Installed, but not registered in this profile; pick it under \"Pre-installed capabilities\" when creating one, or use \"Add capabilities…\" in Settings" } else { "已安装，但当前 Profile 没有注册；新建 Profile 时可在「预装能力」里勾选，或到设置页点「装能力…」补装" },
+        "mst_msg_not_in_profile" => if en { "Installed, but not registered in this profile; pick it under \"Pre-installed capabilities\" when creating one, or use \"Add capabilities…\" in Settings" } else { "已安装，但当前 Profile 没有注册；新建 Profile 时可在「预装能力」里勾选，或到设置页点「装能力…」补装" },
 
         // ---------- 首次运行引导：Node.js ----------
         "err_setup_busy" => if en { "A guided setup task is already running" } else { "已有引导安装任务正在进行" },

@@ -170,6 +170,7 @@
             <span id="profile-state-line" class="hint"></span>
             <div class="row left">
               <button id="btn-profile-new" class="btn small" data-i18n="btn_profile_new">新建…</button>
+              <button id="btn-profile-caps" class="btn small" data-i18n="btn_profile_caps">装能力…</button>
               <button id="btn-profile-archive" class="btn small" data-i18n="btn_profile_archive">归档…</button>
               <button id="btn-profile-open-dir" class="btn small" data-i18n="btn_profile_open_dir">打开目录</button>
             </div>
@@ -829,6 +830,10 @@
           <input id="profile-new-name" type="text" spellcheck="false" placeholder="work" />
         </label>
         <div class="hint" data-i18n="profile_new_hint">从内置 web 模板初始化：只有基础插件，装什么由你之后决定。</div>
+        <!-- 预装能力：内容**全部由后端渲染**（list_desktop_capabilities），这里只有一个空容器。
+             新增一项能力时只改 capabilities.rs + i18n，不要在这份 HTML 里写死任何 id。 -->
+        <div class="hint" data-i18n="profile_caps_title">预装能力（默认勾选「记忆，技能与工具」；全不勾则只有内置基础插件）</div>
+        <div id="profile-new-caps" class="profile-caps"></div>
       </div>
       <div class="modal-actions">
         <button id="btn-profile-new-cancel" class="btn" data-i18n="btn_cancel">取消</button>
@@ -852,6 +857,23 @@
       <div class="modal-actions">
         <button id="btn-profile-archive-cancel" class="btn" data-i18n="btn_cancel">取消</button>
         <button id="btn-profile-archive-ok" class="btn primary" data-i18n="btn_profile_archive_ok">归档</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 给**已存在的** profile 补装能力。列表同样由 list_desktop_capabilities 驱动，
+       已装的项勾上并置灰（installed），不可用的项置灰并显示原因。 -->
+  <div id="profile-caps-modal" class="modal hidden">
+    <div class="modal-box narrow">
+      <div class="modal-title" data-i18n="profile_caps_title_apply">装能力到当前 Profile</div>
+      <div class="modal-body">
+        <div class="hint" id="profile-caps-target"></div>
+        <div id="profile-caps-list" class="profile-caps"></div>
+        <div class="hint" data-i18n="profile_caps_apply_hint">安装过程中 DSH 会被停止再拉起；正在跑的会话会被拒绝（先等它结束）。</div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-profile-caps-cancel" class="btn" data-i18n="btn_cancel">取消</button>
+        <button id="btn-profile-caps-ok" class="btn primary" data-i18n="btn_profile_caps_apply">安装</button>
       </div>
     </div>
   </div>

@@ -366,7 +366,15 @@ fn bridge_phase_message(phase: OfficeBridgePhase, pending: bool, profile: Option
     match phase {
         OfficeBridgePhase::NotInstalled => i18n::t("office_bridge_missing").to_string(),
         OfficeBridgePhase::NeedsRelease => i18n::t("office_bridge_needs_release").to_string(),
-        OfficeBridgePhase::PendingActivate => i18n::t("office_bridge_pending").to_string(),
+        OfficeBridgePhase::PendingActivate => {
+            // 去掉 released 进门条件后，「全局装了、当前 profile 没有」会永远停在
+            // PendingActivate —— 只有真挂着 pending 才能说「会自动注册」。
+            if pending {
+                i18n::t("office_bridge_pending").to_string()
+            } else {
+                i18n::t("office_bridge_not_in_profile").to_string()
+            }
+        }
         OfficeBridgePhase::Active => {
             if pending {
                 // 注册已发生但标记还在（或 DSH 在跑时注册被延后）：按 py_bridge 的口径
@@ -802,7 +810,13 @@ fn resolve_workspace_dir(app: &AppHandle, bun: &Path) -> String {
 // ---------- pending 标记（config 单键写 + 正式字段双保险） ----------
 
 fn set_office_pending(app: &AppHandle, value: &str) -> Result<(), String> {
-    config::write_config_key(app, PENDING_KEY, value)
+    config::write_config_key(app, PENDING_KEY, value)?;
+    // 记下这次 pending 是给哪个 profile 的 —— 注册时只允许它来消费（§2.1b）。
+    if !value.trim().is_empty() {
+        let target = crate::config::active_profile(&crate::config::load(app).profile);
+        let _ = config::write_config_key(app, "bridges_pending_profile", &target);
+    }
+    Ok(())
 }
 
 fn clear_office_pending(app: &AppHandle) -> Result<(), String> {
@@ -810,6 +824,28 @@ fn clear_office_pending(app: &AppHandle) -> Result<(), String> {
 }
 
 // ---------- 注册 / 摘除（照 py_bridge::register_bundle / remove_bundle） ----------
+
+/// 这项能力现在能不能装进某个 profile（OnlyOffice 已装、桥接代码已释放）。
+/// Err 是 i18n key，由 capabilities.rs 统一取文案。
+pub(crate) fn capability_available(app: &AppHandle) -> Result<(), &'static str> {
+    if !probe_install(app).installed {
+        return Err("cap_office_not_installed");
+    }
+    let bun = bundle_dir(&config::config_dir(app));
+    if !bun.join("index.js").is_file() {
+        return Err("cap_office_not_released");
+    }
+    Ok(())
+}
+
+/// 把 Office 桥接注册进指定 profile（不做 pending、不探测当前 profile）。
+pub(crate) fn ensure_registered_in_profile(app: &AppHandle, profile: &str) -> Result<(), String> {
+    if !crate::py_bridge::profile_name_usable(profile) {
+        return Err(i18n::fmt("office_bad_profile", &[&profile]));
+    }
+    let bun = bundle_dir(&config::config_dir(app));
+    register_office_bundle(app, profile, &bun)
+}
 
 /// `npm pack` → `dsh plugin --profile <p> add file:<tgz>`。
 /// **必须**是 tgz 的 file: 路径 —— add 目录会被 pnpm 装成 link: 软链，
@@ -1614,8 +1650,24 @@ pub fn activate_pending(app: &AppHandle) -> Option<String> {
     let released = bundle_released(&bun);
     let profile_hint = py_bridge_probe_profile(app);
     let registered = profile_hint.as_deref().map(py_bridge_bundle_registered).unwrap_or(false);
-    if !pending && !released && !registered {
+    // 只处理「明确要求注册」（pending）或「本来就有、需要修」（registered）。
+    // `released` 不再单独作为进门条件：它是全局事实（代码在 %APPDATA%），多 profile 之后
+    // 会变成「每个新 profile 都被自动播种」。2026-10-18 那条自愈由 registered 分支覆盖。
+    if !pending && !registered {
         return None;
+    }
+    // pending 是全局标记，但注册必须落在**当初安装时的那个 profile**（§2.1b）。
+    if pending {
+        let cfg = config::load(app);
+        let target = cfg.bridges_pending_profile.trim().to_string();
+        let current = crate::config::active_profile(&cfg.profile);
+        if !target.is_empty() && target != current {
+            logger::append_line(
+                &logger::desktop_log_path(app),
+                &format!("[office-bridge] pending 目标为 {target}，当前 profile 是 {current}，跳过（留给目标 profile）"),
+            );
+            return None;
+        }
     }
     let probe = probe_install(app);
     if !probe.installed {

@@ -1,3 +1,4 @@
+mod capabilities;
 mod config;
 mod detect;
 mod elevate;
@@ -96,6 +97,9 @@ pub fn run(launched_by_autostart: bool) {
             profiles::archive_profile,
             // 设置页「打开目录」与托盘共用；托盘路径把错误转成日志
             profiles::open_profiles_dir,
+            // P5：桌面能力（新建时预装 / 设置页给已有 profile 补装）
+            capabilities::list_desktop_capabilities,
+            capabilities::install_capabilities,
             process::connect_existing,
             process::set_dsh_webview_visible,
             // 工具栏模式（固定显示 / 自动隐藏）：收起状态由前端上报，光标探测兜底

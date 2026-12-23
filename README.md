@@ -29,7 +29,10 @@ DSH Desktop wraps the locally installed `dsh` CLI into a native window:
 - One-click update of DSH via npm, live output streaming; choose the `latest` **or** `next` channel in the confirmation dialog (upgrade *and* downgrade are offered regardless of what is installed), with a backup reminder for the DSH home dir
 - **Safe Mode**: start DSH from a separate, pristine home (`%USERPROFILE%\.dsh-safe`) on port 3081 to inspect and repair the daily environment; borrows only the `.credentials.yaml` file (its content never leaves the Rust side), optionally archives the previous safe home instead of deleting it ("reset baseline on entry", off by default), and verifies the repair after switching back — see [Safe Mode](#safe-mode)
 - Version check against both npm dist-tags (`npm view <pkg> dist-tags`); the toolbar flags "update available" when your install trails the newest channel
-- Close-to-tray or quit-on-close behavior (configurable); tray menu with Show Main Window / Start with Windows / Exit; tray restore does show + unminimize + set_focus
+- Close-to-tray or quit-on-close behavior (configurable); tray menu with Show Main Window / Profile / Start with Windows / Exit; tray restore does show + unminimize + set_focus
+- **Multi-profile**: keep several named plugin sets side by side (`<home>\profiles\<name>`), switch from the tray submenu or the Preferences dropdown, create one from the built-in web template, and archive one by renaming it — see [Profiles](#profiles)
+- **Capabilities are opt-in**: a new profile gets only the plugin set you tick in the create dialog (Python bridge / Office bridge / memory, skills & tools; the last one is checked by default), and existing profiles can be topped up later with **装能力…** in Preferences — see [Pre-installed capabilities](#pre-installed-capabilities)
+- **Memory, skills & tools**: one click installs `dsh-tool-search` (on-demand tool disclosure — agents see only the core tools plus `tool_search`, saving schema tokens) and `dsh-memory2skill` (memory, reviewed skills with effectiveness tracking, session digests, opening briefings) — see [Memory, skills & tools](#memory-skills--tools)
 - Start with Windows (official autostart plugin, HKCU registry only, no admin rights); autostart runs silently in tray and delays DSH launch by 15 s to avoid the boot-time IO spike
 - First-run setup wizard: detects Node.js/npm/DSH/pnpm and can guide installation (official nodejs.org LTS installer download or `npm install -g @deepseek-ai/dsh`), with a **choosable Node.js / DSH install location** (e.g. onto another drive); Node / npm / DSH steps are fully skippable. Once Node.js is found it also checks **pnpm — which must be ≥ 11.26.0**: a missing or too-old pnpm raises its own step and keeps the wizard's "Done" button disabled until it is installed or updated; the guided Node.js install **automatically runs `npm install -g pnpm`** afterwards (so DSH plugins can be installed later)
 - **Node.js minimum-version guard (24.22.3)**: detects an installed-but-too-old Node.js, warns with the exact versions, offers a one-click upgrade to the official LTS (same verified installer flow), keeps a "download it myself" link and a "keep this version and continue" escape hatch, and refuses to start DSH with a plain-language reason instead of letting it die on an opaque error — see [Node.js version check](#nodejs-version-check)
@@ -258,6 +261,23 @@ While the *DSH home dir* field in Preferences is being edited (typed into or pic
 - **If you only want to rebuild a fresh home directory**, you do not need to copy the whole old home at all — just copy `.credentials.yaml` (plus `$DSH_HOME/profiles/web/cordis.patch.yml` if you want to keep your settings); DSH generates the rest by itself on the next start.
 - **Back up first**: after the move, keep the old home dir around for a few days and archive it only once daily mode is confirmed healthy.
 
+### Memory, skills & tools
+
+The first block in the "(Un)install" dialog (**记忆，技能与工具** / *Memory, skills & tools*) installs two plugins in one click: **`dsh-tool-search`** and **`dsh-memory2skill`**. Both ship inside the binary as ready-made tarballs, so nothing is fetched from the network.
+
+It replaced the older **knowledge-base** block, which installed `dsh-kb`. That package is no longer bundled: if you are coming from a version that had it, the block now installs two different plugins instead. Nothing is installed unless you click the button.
+
+#### What it adds
+
+- **On-demand tool disclosure (`dsh-tool-search`).** Every agent starts out seeing only the core tools plus a single `tool_search`. Everything else the profile registers is held back through a per-agent restriction; when the model calls `tool_search("<keywords>")` it gets the matching definitions back and those tools become visible on the next step. The point is **tool-schema tokens per request** — a profile with dozens of plugins no longer pays for all of them on every turn.
+- **Memory and skills (`dsh-memory2skill`).** The agent can record lessons and corrections; repeated ones can be drafted into a reviewed `SKILL.md`. Skills carry **effectiveness tracking** — how often each one was loaded in completed versus failed turns — and a skill is marked *trusted* only after enough successful uses. Failures are counted but never auto-demote a skill; instead the status reports it as worth reviewing. An **event layer** records decisions, fixes, pitfalls and corrections, with `supersedes` / `closes` relations and a global scope for lessons that apply across workspaces. **Session digests** are drafted when a session ends; long sessions are picked up by the next session in the same workspace. New sessions get an **opening briefing** with recent work, recent events and any pending digest. Memory is filed under the session's own working directory, so two workspaces do not see each other's notes; data written by older versions under the process-wide location stays in place and remains searchable.
+
+> **`tool_search` is a token optimisation, not a security boundary.** A tool being "hidden" only means its schema is not in the model's context. Any plugin or script running in DSH can still reach every registered tool. Do not rely on tool disclosure to keep anything out of reach.
+
+There is a dedicated skill (`memory2skill-digest`) for turning a finished session into a confirmed summary plus events, and another (`memory2skill`) for reviewing accumulated corrections and deciding whether they deserve a skill. Both appear automatically once the plugin is registered.
+
+**After installing, DSH needs a restart** for the plugins to load. The status line reports whether both packages are present in the profile, and — separately — whether the running DSH has actually loaded them. See [Profiles](#profiles) if a profile never received them: capabilities are opt-in, so a profile that never asked for this block will say "installed, but not registered in this profile".
+
 ### Python environment
 
 Generating Office files (`.docx` / `.pptx` / `.xlsx`) and doing any real data analysis needs Python on the machine, so the "(Un)install" dialog carries a **Python 环境** block:
@@ -328,6 +348,27 @@ Select-String -Path "$env:APPDATA\com.dsh.desktop\desktop.log" -Pattern "py-brid
 > **Field lesson (2026-10-11, test machine)**: the `python_bridge_pending` marker was originally just a single-key entry in config.json (written via `write_config_key`) with **no matching field in the `Config` struct** — every "load → write back" pass (saving preferences, `set_last_url`, any other single-key write) silently dropped it as an unknown key on deserialization. Measured outcome: installed while DSH was running → marker left for the next restart; one "save preferences" before that restart erased it; both subsequent restarts made `activate_pending` return **silently, with zero log lines**; registration never happened; `desktop.log` and `dsh.log` were both blank and the AI saw no Python tools at all. Three defenses now: ① the marker is a proper `Config` field (round-trips survive); ② `save_config` falls back to the on-disk value when the field is missing (same pattern as `node_min_ack`); ③ `activate_pending` has a **self-healing entry condition** — even with the marker gone, if the bridge code is released, Python is found and the profile is not registered yet, it registers anyway; and the `find_python` failure exit now leaves a `[py-bridge]` line.
 
 **First run vs. already running.** `dsh plugin` initializes a missing profile itself, but it must not race DSH's own first start on the same profile. So: when DSH is **not** listening, the bundle is registered immediately; when it **is** running, only a persistent `python_bridge_pending` marker is written, and `py_bridge::activate_pending` — hooked where the status funnel reports `running` — registers it on the next entry into DSH. Failure of this step never rolls back the pip install; it degrades to "will activate automatically".
+
+The marker records which profile it belongs to (`bridges_pending_profile`), and activation only consumes it in that profile — switching profiles before the restart cannot deliver the bundle to the wrong one. With no marker, a profile that simply never received the bridge says so plainly instead of promising a future automatic activation; see [Profiles](#profiles).
+
+#### Letting your own scripts skip the `magika` model
+
+`magika` is a large ONNX model that `markitdown` imports for file-type detection. The bridge already carried a placeholder for its own use; that placeholder is now also released as **`magika_stub.py`**, and a **`magika-stub.pth`** file is written into the interpreter's own `site-packages` pointing at the bridge folder.
+
+The effect for you: a script run with that same Python can do
+
+```python
+import magika_stub          # before markitdown
+import markitdown
+```
+
+and skip loading the model — useful when you only convert documents and do not care about exact type detection.
+
+Two details worth knowing:
+
+- **The path is asked from the interpreter** (`sysconfig`'s `purelib`), not guessed. A base install and a virtualenv lay out `site-packages` differently, and `py.exe -3` does not expose the root at all, so guessing would silently write the `.pth` somewhere Python never reads.
+- **Writing the `.pth` is best-effort.** If it fails — a `Program Files` install, a read-only directory — that is logged and nothing else happens: the bridge itself reaches its own placeholder through `sys.modules` and does not depend on the `.pth` at all. The file is re-created automatically when the bridge code is re-released or the interpreter changes.
+
 
 **Troubleshooting.** The status line under the buttons reports the phase (`not-installed` / `needs-release` / `pending-activate` / `active`). That line carries **no manual deploy button** — release and registration are always handled by activation on entry into DSH: installed inline when DSH is not listening, deferred behind a marker when it is. A failed registration is retried automatically on the next entry; details land in the `[py-bridge]` lines of `desktop.log`. **If a DSH restart produces not even one `[py-bridge]` line, the activation chain never ran — that silence is itself the loudest clue**: check whether `python_bridge_pending` is still in config.json (it was once erased by a full save, see the field lesson above), and whether the bridge code (`py-bridge\bridge_entry.py`) is released (the self-healing entry condition falls back on it). Bridge-side failures (missing `dsh_bridge`, protocol mismatch) are logged by the plugin and echoed into the message. A version skew between host and `dsh-python-bridge` is reported as `protocol-mismatch` (`-32006`) rather than a silent no-tool state. Newly registered plugins need a **DSH restart** to load.
 
@@ -421,6 +462,84 @@ It is still remembered, because **Connect to existing service** and **re-open pa
 `open_in_browser` (first-run wizard, About/help links) hands the URL to `rundll32 url.dll,FileProtocolHandler` instead of `explorer <url>` (security review L-5). Both pass the URL as a real argv element — there is no shell involved either way — but `explorer` is a file manager first and a protocol launcher second, and its parsing of URLs containing unusual characters is less predictable, whereas `rundll32 url.dll,FileProtocolHandler` goes straight to `ShellExecute`'s URL handling.
 
 `rundll32.exe` is also invoked by its **absolute** `%SystemRoot%\System32` path. `CreateProcess` searches the current directory before the system directory, so a bare name would let an executable dropped in the launcher's own working directory win — a hijack path with no reason to exist. If `%SystemRoot%` cannot be read the code falls back to the bare name rather than failing to open the link at all; only `http://` and `https://` URLs are accepted either way.
+
+## Profiles
+
+A **profile** is a named plugin set with its own patch layer. Everything lives under `<DSH home dir>\profiles\<name>`; DSH itself resolves the built-in framework bundles from the installation, so a profile directory only carries what makes that profile different.
+
+What a profile isolates, and what it does not:
+
+| | Scope | Where |
+|---|---|---|
+| Plugins (bundles, `package.json`, `node_modules`) | **per profile** | `<home>\profiles\<name>\` |
+| Patch layer (`cordis.patch.yml`: providers, locale, theme, per-plugin config) | **per profile** | `<home>\profiles\<name>\cordis.patch.yml` |
+| Framework bundles (`dsh-base`, `dsh-web-app`) | shared | inside the DSH installation |
+| Sessions, storages, credentials, logs | **shared** | `<home>\sessions\`, `<home>\.credentials.yaml`, … |
+| pnpm content-addressable store | shared | `<drive>\.pnpm-store\` (packages are hard-linked, so two profiles do not double the disk usage) |
+
+Sessions being shared is deliberate and worth remembering: two profiles are two *plugin sets*, not two separate accounts. Running two DSH instances on the same home at once (say `web` on one port and another profile on another) makes both write the same session data.
+
+### Switching profiles
+
+Two entry points, same backend command:
+
+- **Tray → `Profile ▸`** — lists the profiles found on disk, checks the active one.
+- **⚙ Preferences → Profile dropdown** — the same list, with a line showing the active profile and the folder path.
+
+Picking another profile **restarts DSH**: the launcher writes `profile` into `config.json` and restarts the process so it loads the new plugin set. If sessions are running at that moment, a native confirmation dialog lists them first; cancelling leaves both the config and the process untouched.
+
+Two things the dropdown cannot do:
+
+- **It does not participate in Save.** The setting is switched the moment you pick it; pressing Save would not change it. (`save_config` always keeps the profile found on disk — a deliberate guard, because a full save used to revert a hand-edited profile silently.)
+- **It cannot pick a profile without a web UI.** Those are greyed out. A profile carries exactly one app bundle; adding `dsh-web-app` to a headless profile does not make it web-capable — `--port` stays an unknown argument and nothing listens. The launcher checks for that up front instead of letting the switch fail on a readiness timeout.
+
+### Creating a profile
+
+**⚙ Preferences → 新建…** (or **tray → `Profile ▸ New profile…`**, which brings the window back first).
+
+- The name must be lowercase letters, digits, `-` or `_`, at most 64 characters.
+- A handful of names are refused: `desktop` (reserved by the Electron app — see below), the five built-in templates (`web`, `headless`, `acp`, `sdk`, `sdk-minimal`), and `backup` / `rescue` / `reserve` / `dsh-tui`, which other tooling claims.
+- New profiles are initialised from the **built-in web template**: base + web-app plugins, nothing else. Your launcher language and appearance are written into the new profile, so switching to it does not reset the DSH interface to defaults.
+
+#### Pre-installed capabilities
+
+The create dialog offers the launcher's own capability packages as checkboxes:
+
+| Capability | Packages | Default |
+|---|---|---|
+| Python bridge | `@local/dsh-desktop-python-bridge` | unchecked |
+| Office bridge | `@local/dsh-desktop-office-bridge` | unchecked |
+| Memory, skills & tools | `dsh-tool-search` + `dsh-memory2skill` | **checked** |
+
+Only **Memory, skills & tools** is selected by default. A capability whose prerequisites are missing (no Python, no OnlyOffice, bridge code not released) is disabled and says why; a disabled default stays unchecked rather than being forced on.
+
+The list is table-driven (`src-tauri/src/capabilities.rs`): adding a capability means one table entry plus two strings, and the dialogs pick it up without a frontend change.
+
+**Capabilities are never installed into a profile unless they were asked for.** Earlier versions registered them into whatever profile happened to start, which meant every new profile quietly acquired four bundles it never requested. Now a profile receives a capability only when you tick it here, or add it later with **装能力…**.
+
+### Adding capabilities to an existing profile
+
+**⚙ Preferences → 装能力…** applies the same list to the profile you are using. Already-installed capabilities are checked and greyed out; the rest can be ticked.
+
+This path **stops DSH, registers, then starts it again** — pnpm writing into a profile that a running DSH is reading is exactly what the pending markers elsewhere exist to avoid, so the install action takes the restart explicitly. While sessions are running it refuses and asks you to wait rather than popping a confirmation dialog at you from an ordinary button.
+
+### Archiving a profile
+
+**⚙ Preferences → 归档…** does **not** delete anything: it renames `<home>\profiles\<name>` to `<home>\profiles\.archived-<name>-<YYYYMMDD-HHMMSS>`. The rename is atomic (same volume) and never enters the directory, which matters because a profile's `node_modules` can contain junctions back to the installation.
+
+The archived profile disappears from the tray and the dropdown immediately (the leading dot is what makes it invisible to the profile listing). **Rename it back to restore it.** Cleaning up old archives is up to you, in Explorer.
+
+Two profiles cannot be archived: the **active** one (the config would point at a folder that no longer exists, and the next start would silently fall back to `web`) and the **built-in templates** (archiving `web` would have DSH rebuild an empty one, making your plugins look deleted).
+
+### Why `desktop` is never in the list
+
+`profiles\desktop` may well exist — the official Electron build of DSH writes it. The CLI refuses it outright (`profile "desktop" is managed exclusively by the Electron application`, case-insensitively), so this launcher filters it out of every list and rejects it on creation, instead of offering a switch that could only fail.
+
+### "Installed" versus "registered in this profile"
+
+Because a capability is now attached to specific profiles, the install/status panels can be in a state that did not exist before: **the package is installed on this machine, but this profile never received it.** Three status strings say exactly that — "Installed, but not registered in this profile; pick it under *Pre-installed capabilities* when creating one, or use *Add capabilities…* in Settings".
+
+A `pending` marker is different: it means registration was deferred because DSH was running, and the capability **will** be registered the next time DSH starts — in the profile that asked for it. The pending markers record which profile they belong to, so switching profiles before that restart cannot deliver the package to the wrong one.
 
 ## Language
 
@@ -684,6 +803,12 @@ That is the "auto-hide toolbar" mode (turn it off in ⚙ Preferences). The toolb
 
 **Why can't the toolbar auto-hide in Safe Mode?**
 The "Exit Safe Mode" button and the amber badge live on the toolbar, so hiding it would trap you in Safe Mode. Safe Mode therefore **forces pinned**, and the preference toggle is disabled while it is active. See [Toolbar display mode](#toolbar-display-mode).
+
+**I used to have "memory, skills & knowledge base" — where did it go, and what about `dsh-kb`?**
+The block was renamed to **Memory, skills & tools** and now installs two plugins, `dsh-tool-search` and `dsh-memory2skill`. The old `dsh-kb` package is no longer bundled. If it is still registered in your profile from an earlier version it will keep working as before — this app simply stops offering to install it. You can remove it through DSH's own plugin page (or `dsh plugin --profile <name> remove dsh-kb`) if you no longer want it. See [Memory, skills & tools](#memory-skills--tools).
+
+**A profile says "installed, but not registered in this profile" — is something broken?**
+No. That is the normal state for a capability you installed globally but never gave to *this* profile. Capabilities are opt-in per profile: add it from **⚙ Preferences → 装能力…**, or tick it when creating the next profile. See [Profiles](#profiles).
 
 ## License
 

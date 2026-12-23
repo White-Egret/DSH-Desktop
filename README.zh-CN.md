@@ -1,6 +1,6 @@
 # DSH Desktop
 
-Windows 10/11 轻量桌面端（Tauri v2 + Rust + 原生 HTML/CSS/JS），用于启动、配置、运行、更新本机 npm 全局安装的 DSH（DeepSeek Harness）Web 服务。英文主文档见 [README.md](README.md)。
+Windows 10/11 轻量桌面端（Tauri v2 + Rust + 原生 HTML/CSS/JS），做四件事：启动、配置、运行、更新本机 npm 全局安装的 DSH（DeepSeek Harness）Web 服务。它的第一原则是**不内置任何运行时**——Node 与 DSH 由你自己安装，它只负责把两者接起来（见下面那条加粗的提醒）。英文主文档见 [README.md](README.md)。
 
 > **重要 —— 本程序不内置任何运行时**
 >
@@ -11,11 +11,15 @@ Windows 10/11 轻量桌面端（Tauri v2 + Rust + 原生 HTML/CSS/JS），用于
 
 ## 概览
 
+先给一句话概括：把「启动 DSH、看到它的页面」包进一个窗口，其余时间尽量不打扰你。
+
 - **单窗口设计**：顶部 43.2px 工具栏（操作按钮 + 一行状态：状态点 · 端口 · 版本），DSH 就绪后其 Web 界面**直接内嵌在工具栏下方**，绝不打开默认浏览器（启动命令固定带 `--no-open`）。
-- 程序按你配置的路径与端口启动 DSH：先 TCP + HTTP 轮询确认服务真正就绪，再加载页面；若 DSH 在就绪前闪退，立即显示最后一条 stderr 报错，绝不无限等待。
-- **只管理自己启动的进程**：退出时用 `taskkill /PID <pid> /T /F` + Windows Job Object 结束本次启动的 DSH 进程树，绝不使用 `taskkill /IM node.exe /F` 这类误杀式命令。
+- 程序按你配置的路径与端口启动 DSH：先 TCP + HTTP 轮询确认服务真正就绪，再加载页面；若 DSH 在就绪前闪退，立即显示最后一条 stderr 报错——就绪就加载，闪退就报错，绝不无限等待。
+- **只管理自己启动的进程**：退出时用 `taskkill /PID <pid> /T /F` + Windows Job Object 结束本次启动的 DSH 进程树，绝不使用 `taskkill /IM node.exe /F` 这类误杀式命令——机器上跑着的 node.exe 未必都是它生的。
 
 ## 功能特性
+
+清单有点长，先交代读法：**加粗**的条目值得先看；括号里是细节、出处与版本号；装不上、起不来时，直接翻到后面的「故障排查」。
 
 - 端口可配置（默认 **3080**），程序路径（npm / dsh）由环境自动检测、**不设输入框**，安装位置等其它路径在首选项可选
 - 端口占用保护：提示而非强杀——可连接现有服务、修改端口、重新检测
@@ -27,6 +31,9 @@ Windows 10/11 轻量桌面端（Tauri v2 + Rust + 原生 HTML/CSS/JS），用于
 - **安全模式**：用独立纯净家目录（`%USERPROFILE%\.dsh-safe`）在 3081 端口启动 DSH，检查与修复日常环境；只借用 `.credentials.yaml` 一个文件（内容全程不出 Rust 侧），可选「进入时重置基线」把旧安全环境归档而非删除（默认关闭，需要时在首选项开启），退出后自动重启日常实例并验证修复结果 —— 见「安全模式」
 - 版本检测同时读取 `latest` 与 `next` 两个 dist-tag（`npm view <包名> dist-tags`），已装版本落后于最新频道时状态栏给出「可更新」标记
 - 关闭行为可配：点 X 隐藏到托盘（默认）或退出程序；托盘恢复执行 show + unminimize + set_focus
+- **多 Profile**：并排维护几套具名插件组合（`<家目录>\profiles\<名字>`），从托盘子菜单或首选项下拉切换，从内置 web 模板新建，归档用改名完成 —— 见「Profile 管理」
+- **能力按需勾选**：新建 profile 只装你在弹窗里勾的那几项（Python 桥接 / Office 桥接 / 记忆，技能与工具，最后一项默认勾选），已有的 profile 之后可用首选项「装能力…」补装 —— 见「预装能力」
+- **记忆，技能与工具**：一键装 `dsh-tool-search`（工具按需披露 —— agent 只看得到核心工具加一个 `tool_search`，省 schema token）与 `dsh-memory2skill`（记忆、带实效追踪的经审技能、会话摘要、开场简报）—— 见「记忆，技能与工具」
 - 开机自启（官方插件，仅写 HKCU 注册表，无需管理员）；自启时静默托盘化并延迟 15 秒错开冷启动高峰
 - 首次运行向导：检测 Node/npm/DSH/pnpm 并引导安装（nodejs.org 官方 LTS 安装包在线下载，或代为执行 `npm install -g @deepseek-ai/dsh`），**可指定 Node / DSH 的安装位置**（如装到 D 盘），Node / npm / DSH 三步全程可跳过；检测到 Node 后还会检查 **pnpm —— 它必须 ≥ 11.26.0**：缺失或版本过低会单独出一步并**拦住「完成」按钮**，装上 / 更新到位才能进入主界面，**一键装完 Node 后也会自动执行 `npm install -g pnpm`**（供之后安装 DSH 插件使用）
 - **Node.js 最低版本守卫（24.22.3）**：识别「装了但版本过低」的 Node.js，给出带具体版本号的告警，提供一键升级官方 LTS（沿用同一套校验过的安装流程），同时保留「自行到官网下载」与「保留该版本继续」两条路；点「启动」时用大白话说明原因，而不是让 DSH 带着一段看不懂的错误闪退 —— 见「Node.js 版本检查」
@@ -190,7 +197,7 @@ npm run verify:uninstall   # 端到端：写 prefix → 安装 → 裸卸载 →
 
 ## GitHub Actions 构建
 
-`.github/workflows/build-windows.yml` 在 push 到 `main`/`master`、打 `v*` 标签、PR 时自动构建，产物见「安装」一节。首次构建约 8~15 分钟（Rust 编译），之后有缓存会快很多。
+`.github/workflows/build-windows.yml` 在 push 到 `main`/`master`、打 `v*` 标签、PR 时自动构建，产物见「安装」一节。先说句泄气的话：首次构建约 8~15 分钟（Rust 编译快不起来），之后有缓存会快很多。
 
 **手动触发只跑测试。** 手动运行这个 workflow（Actions → Build Windows → Run workflow）时只执行 `cargo test --lib` 那个 job：几十秒出结果，不打包、不上传产物 —— 这是改 Rust 代码时的快速通道；打包 job 在手动触发时被跳过（`if: github.event_name != 'workflow_dispatch'`）。
 
@@ -251,6 +258,23 @@ pnpm 安装命令示例:     npm install -g pnpm
 - **先备份**：搬完之后建议把旧家目录留几天，确认日常模式一切正常再归档。
 
 
+### 记忆，技能与工具
+
+「安装/卸载」弹窗里的第一块（**记忆，技能与工具** / *Memory, skills & tools*）一键装两个插件：**`dsh-tool-search`** 与 **`dsh-memory2skill`**。两个成品 tgz 都随程序分发，不联网取包。
+
+它取代了更早的「记忆，技能与知识库」块（那一版装的是 `dsh-kb`）。`dsh-kb` 不再随程序分发 —— 如果你是从有它的版本升上来的，现在这一块装的是两个不同的插件。不点按钮就什么都不会装。
+
+#### 它带来什么
+
+- **工具按需披露（`dsh-tool-search`）**：每个 agent 起始只看得见核心工具加一个 `tool_search`，profile 注册的其余工具都通过逐 agent 的 restriction 先藏起来；模型调一次 `tool_search("<关键词>")` 拿回命中工具的完整定义，下一步这些工具就对它可见。省的是**每次请求的 tool schema token** —— 装了几十个插件的 profile 不必每轮都把这些 schema 全付一遍。
+- **记忆与技能（`dsh-memory2skill`）**：agent 能记录经验与纠正，重复出现的可以起草成经人确认的 `SKILL.md`。技能带**实效追踪** —— 每个技能在 completed 与 failed 回合里各被加载了几次 —— 只有累计到足够的成功使用才被标为 *trusted*。失败只计数、**永不**自动降级，而是由状态行给出「建议复核」。**事件层**记录决策、修复、坑与纠正，带 `supersedes` / `closes` 关系，并有 `global` 作用域存放跨工作区通用的经验。会话结束时会**确定性起草摘要**；长会话由同工作区的下一个会话接手。新会话会收到**开场简报**（最近工作、最近事件、待补账提醒）。记忆按会话自己的工作目录归档，两个工作区互不可见；老版本写在进程级位置的数据原样保留、仍可检索。
+
+> **`tool_search` 是 token 优化，不是安全边界。** 工具「藏着」只意味着它的 schema 不在模型的上下文里；DSH 里任何插件或脚本仍然够得着所有已注册的工具。别指望靠工具披露把什么东西挡在门外。
+
+插件注册后会有两个配套技能：`memory2skill-digest`（把一个结束的会话消化成确认过的摘要加事件）与 `memory2skill`（复核累积的纠正、判断是否值得沉淀成技能）。
+
+**装完之后要重启 DSH**，插件才会加载。状态行分别报告「两个包是否已在 profile 里」与「正在跑的 DSH 有没有真的加载它们」这两件事。如果某个 profile 从来没拿到它们，见「Profile 管理」—— 能力是按需勾选的，一个从没要求过这一块的 profile 会如实说「已安装，但当前 Profile 没有注册」。
+
 ### Python 环境
 
 生成 Office 文档（`.docx` / `.pptx` / `.xlsx`）与做数据分析都要用到 Python，所以「安装/卸载」弹窗里给了一个 **Python 环境**块：
@@ -309,6 +333,8 @@ from the dsh installation or D:\DSH\Home\profiles\web
 
 **首次安装 vs. DSH 已在运行。** `dsh plugin` 自己会初始化不存在的 profile，但它不能与 DSH 的首次启动在同一个 profile 上抢跑。所以：DSH **没在监听**时立即注册；**正在跑**时只写一个持久化的 `python_bridge_pending` 标记，由 `py_bridge::activate_pending`（挂在状态汇总报出 `running` 的那一处）在下次进入 DSH 时注册。这一步失败**绝不回滚 pip** —— 已经装好的库不该被说成「没装」，而是降级成「稍后自动激活」。
 
+这个标记记着自己属于哪个 profile（`bridges_pending_profile`），只有那个 profile 才会消费它 —— 在重启之前切换 profile 不会把包装错地方。没有标记时，一个从未拿到桥接的 profile 会如实说「已安装但没注册」，而不是承诺将来会自动激活；见「Profile 管理」。
+
 > **真机教训（2026-10-11，测试机）**：这个标记最初只是 config.json 里的一个单键（`write_config_key` 写入），而 `Config` 结构体里**没有对应字段** —— 任何一次「load → 整体写回」（保存首选项、`set_last_url` 等一切单键写）都会在反序列化时把它当未知键丢弃。实测后果：安装时 DSH 正在跑 → 留标记等重启；重启前一次「保存首选项」把标记抹掉；随后两次重启 `activate_pending` 都**静默返回、一行日志没有**，注册从未发生，`desktop.log` 与 `dsh.log` 双双空白，AI 看不到任何 Python 工具。现有三层防线：①标记是 `Config` 的正式字段（往返不丢）；②`save_config` 对它做「缺字段沿用磁盘值」兜底（与 `node_min_ack` 同款）；③`activate_pending` 的**自愈进门** —— 标记丢了，只要桥接代码已释放、Python 在、还没注册进 profile，就照样补注册；`find_python` 失败的出口也会留一行 `[py-bridge]` 日志。
 
 **排障。** 按钮下方那行状态会报出阶段（`not-installed` / `needs-release` / `pending-activate` / `active`），**这一行没有手动部署按钮** —— 释放与注册一律由「进入 DSH 时自动激活」承担：DSH 没在跑时安装末尾就地装好，正在跑则挂标记等下次进入。注册失败会在下次进入 DSH 时自动重试，不必手动干预；细节看 `desktop.log` 里的 `[py-bridge]` 行。**如果重启 DSH 后连一行 `[py-bridge]` 都没有，说明激活链压根没跑 —— 这本身就是最重要的线索**：先查 `config.json` 里 `python_bridge_pending` 是否还在（它曾被整体保存抹掉，见上一段），再看桥接代码目录（`py-bridge\bridge_entry.py`）是否已释放（自愈进门靠它兜底）。桥接侧的失败（缺 `dsh_bridge`、协议版本不匹配）由插件记进日志并回显在提示里。宿主与 `dsh-python-bridge` 版本不一致会报 `protocol-mismatch`（`-32006`），而不是「静默一个工具都没有」。新注册的插件需要**重启 DSH** 才会加载。
@@ -327,6 +353,24 @@ Select-String -Path "$env:APPDATA\com.dsh.desktop\desktop.log" -Pattern "py-brid
 ```
 
 > **曾经有过一颗「部署 / 重新部署」按钮，现已移除**：它做的事与自动激活完全重叠，留着只会让人误以为「装完还得再点一下」。更糟的是，状态行一旦说谎（`pending` 标记被当成了「已注册」，而实际一个工具都没注册），那颗按钮的存在会让人更不会怀疑 —— 界面上多一个可点的东西，就多一份「到底该点哪个」的心智负担。
+
+#### 让你自己的脚本跳过 `magika` 模型
+
+`magika` 是 `markitdown` 用来判文件类型的一个大 ONNX 模型。桥接本来就带一份自用的占位，现在这份占位同时作为 **`magika_stub.py`** 释放，并往解释器自己的 `site-packages` 写一个指向桥接目录的 **`magika-stub.pth`**。
+
+对你的实际用处：用同一个 Python 跑脚本时可以
+
+```python
+import magika_stub          # 放在 markitdown 之前
+import markitdown
+```
+
+从而跳过模型加载 —— 只做文档转换、不在乎精确类型判断时很有用。
+
+两个细节值得知道：
+
+- **路径是问解释器拿的**（`sysconfig` 的 `purelib`），不是猜的。基础安装与虚拟环境的 `site-packages` 布局不同，`py.exe -3` 更是根本不暴露根目录；猜的话会静默写到一个 Python 永远不会读的位置。
+- **写 `.pth` 是尽力而为。** 写不进去（装在 `Program Files`、目录只读）只记一行日志，别的什么都不发生：桥接自己通过 `sys.modules` 拿到占位，**完全不依赖**这个 `.pth`。桥接代码重释或换了解释器之后，这个文件会自动补回。
 
 ### npm 缓存位置
 
@@ -413,9 +457,87 @@ DSH 的 next 频道会把监听地址打印成 `http://127.0.0.1:<端口>/?token
 
 ### 用系统浏览器打开链接
 
-`open_in_browser`（首次运行向导、关于 / 帮助链接用到）改为把 URL 交给 `rundll32 url.dll,FileProtocolHandler`，不再用 `explorer <url>`（安全审查 L-5）。两者都是把 URL 作为真正的 argv 元素直传、都不经过 shell，但 `explorer` 首先是个文件管理器、其次才是协议启动器，它对含特殊字符 URL 的解析规则不如前者可预期；`rundll32 url.dll,FileProtocolHandler` 则直接走 `ShellExecute` 的 URL 处理路径。
+打开一个链接是小事，坏事的方式却有两种：URL 的解析规则不可预期，以及「当前目录」里被塞进一个同名 exe——下面就是把这两扇门关上的改动。`open_in_browser`（首次运行向导、关于 / 帮助链接用到）改为把 URL 交给 `rundll32 url.dll,FileProtocolHandler`，不再用 `explorer <url>`（安全审查 L-5）。两者都是把 URL 作为真正的 argv 元素直传、都不经过 shell，但 `explorer` 首先是个文件管理器、其次才是协议启动器，它对含特殊字符 URL 的解析规则不如前者可预期；`rundll32 url.dll,FileProtocolHandler` 则直接走 `ShellExecute` 的 URL 处理路径。
 
 `rundll32.exe` 还一律用 `%SystemRoot%\System32` 的**绝对路径**启动。`CreateProcess` 的搜索顺序里「当前目录」排在系统目录之前，裸名字等于把「往启动器自己的工作目录里放一个同名 exe」变成一条可执行路径 —— 没有任何理由为这行代码留这个口子。读不到 `%SystemRoot%` 时退回裸名，而不是干脆打不开链接；两种情况下都只放行 `http://` 与 `https://`。
+
+## Profile 管理
+
+**Profile** 就是一套具名的插件组合 + 属于它自己的补丁层。所有东西都在 `<DSH 家目录>\profiles\<名字>` 下；内置的框架 bundle 由 DSH 从安装目录解析，所以一个 profile 目录里只放「让这个 profile 与众不同」的东西——profile 与 profile 比，比的是差异，不是体量。
+
+Profile 隔离什么、不隔离什么：
+
+| | 范围 | 位置 |
+|---|---|---|
+| 插件（bundles、`package.json`、`node_modules`） | **每个 profile 独立** | `<家目录>\profiles\<名字>\` |
+| 补丁层（`cordis.patch.yml`：供应商、语言、主题、各插件配置） | **每个 profile 独立** | `<家目录>\profiles\<名字>\cordis.patch.yml` |
+| 框架 bundle（`dsh-base`、`dsh-web-app`） | 共享 | DSH 安装目录内 |
+| 会话、存储、凭据、日志 | **共享** | `<家目录>\sessions\`、`<家目录>\.credentials.yaml` 等 |
+| pnpm 的内容寻址仓库 | 共享 | `<盘符>\.pnpm-store\`（包是硬链接，两个 profile 不会把盘占两遍） |
+
+会话共享是**有意**的，也值得记住：两个 profile 是两套**插件组合**，不是两个互不相干的账号。同一份家目录上同时跑两个 DSH 实例（比如 `web` 在一个端口、另一个 profile 在另一个端口），两边会写同一批会话数据。
+
+### 切换 Profile
+
+两个入口，走同一个后端命令：
+
+- **托盘 → `Profile ▸`** —— 列出磁盘上找到的 profile，当前项打勾。
+- **⚙ 首选项 → Profile 下拉** —— 同一份列表，下面一行显示当前 profile 与目录路径。
+
+选中另一个 profile 会**重启 DSH**：启动器把 `profile` 写进 `config.json`，再重启进程让它加载新的插件组合。那一刻如果有会话在跑，会先弹一个**原生**确认框把这些任务列出来；点「取消」则配置与进程都不动。
+
+下拉框有两件事做不到，都是刻意的：
+
+- **它不参与「保存」。** 选中即生效，按「保存」不会改变它。（`save_config` 一律沿用磁盘上的 profile —— 这是刻意的守卫，因为过去一次整份保存会把用户手改的 profile 静默改回去。）
+- **它选不了没有 Web 界面的 profile**，那些是置灰的。一个 profile 只能有一个 app bundle；往 headless 型 profile 里补 `dsh-web-app` **不会**让它变成 web 型 —— `--port` 仍是未知参数、端口上没有服务。启动器提前挡下这种情况，而不是让切换卡在就绪超时上。
+
+### 新建 Profile
+
+**⚙ 首选项 → 新建…**（或 **托盘 → `Profile ▸ 新建 Profile…`**，后者会先把窗口唤回来）。
+
+- 名字只能用**小写字母、数字、`-`、`_`**，最长 64 个字符。
+- 有几个名字会被拒绝：`desktop`（Electron 应用独占，见下）、五个内置模板名（`web`、`headless`、`acp`、`sdk`、`sdk-minimal`），以及 `backup` / `rescue` / `reserve` / `dsh-tui` —— 这几个被别的工具按约定占用。
+- 新 profile 从**内置 web 模板**初始化：只有 base + web-app，别的什么都不装。启动器的界面语言与外观会写进新 profile，切过去不会把 DSH 界面重置成默认值。
+
+#### 预装能力
+
+新建弹窗把启动器自带的能力包做成勾选框：
+
+| 能力 | 包 | 默认 |
+|---|---|---|
+| Python 桥接 | `@local/dsh-desktop-python-bridge` | 不勾 |
+| Office 桥接 | `@local/dsh-desktop-office-bridge` | 不勾 |
+| 记忆，技能与工具 | `dsh-tool-search` + `dsh-memory2skill` | **勾选** |
+
+默认**只有「记忆，技能与工具」**勾上。前提不具备的能力（没装 Python、没装 OnlyOffice、桥接代码未释放）会置灰并说明原因；被置灰的默认项**保持未勾**，不会硬把它勾上。
+
+这份清单是**表驱动**的（`src-tauri/src/capabilities.rs`）：新增一项能力 = 表里加一条 + 两条文案，弹窗会自动跟上，前端一行都不用改。
+
+**不主动要的能力，绝不会被装进任何 profile。** 早期版本会把它们注册进「碰巧在启动的那个 profile」，于是每个新建的 profile 都悄悄多出四个从没要过的 bundle。现在只有在这里勾选、或者事后用「装能力…」补装，能力才会进 profile——启动器对插件不该有自己的口味。
+
+### 给已有 Profile 补装能力
+
+**⚙ 首选项 → 装能力…** 把同一份清单应用到**当前正在用的** profile。已装的能力会勾上并置灰，其余可勾。
+
+这条路径会**停 DSH → 注册 → 再拉起来** —— pnpm 往一个正在被 DSH 读的 profile 里写，正是别处那些 pending 标记要避免的事，所以这个明确的安装动作要接受一次重启。有会话在跑时会拒绝，让你先等它结束，而不会从一个普通按钮上弹一个原生确认框吓你一跳。
+
+### 归档 Profile
+
+**⚙ 首选项 → 归档…** **不删除任何东西**：它把 `<家目录>\profiles\<名字>` 改名成 `<家目录>\profiles\.archived-<名字>-<YYYYMMDD-HHMMSS>`。改名是同卷原子操作，而且根本不进入目录 —— 这一点很关键，因为 profile 的 `node_modules` 里可能含指回安装目录的 junction。
+
+归档后它会立刻从托盘与下拉里消失（名字开头的那个点就是「让 profile 列表看不见它」的开关）。**把名字改回去即可恢复。** 清理旧归档是用户自己在资源管理器里做的事。
+
+有两类不能归档：**当前正在用的**那个（配置会指向一个已不存在的目录，下次启动静默回落到 `web`），以及**内置模板**（归档 `web` 会让 DSH 重建一个空的，用户的插件看起来就「没了」）。
+
+### 为什么 `desktop` 永远不在列表里
+
+`profiles\desktop` 可能真实存在 —— 官方 Electron 版 DSH 会写它。CLI 对它直接报错（`profile "desktop" is managed exclusively by the Electron application`，大小写不敏感），所以本启动器在每一份列表里都把它滤掉、新建时也拒绝它，而不是提供一个点了必然失败的切换项。
+
+### 「已安装」与「已注册进这个 profile」是两件事
+
+因为能力现在绑定到具体 profile，安装 / 状态面板里会出现以前不存在的状态：**包在这台机器上装好了，但这个 profile 从来没拿到它。** 三条状态文案如实说明这一点 ——「已安装，但当前 Profile 没有注册；新建 Profile 时可在「预装能力」里勾选，或到设置页点「装能力…」补装」。
+
+`pending` 标记是另一回事：它意味着「DSH 当时在运行，注册被推迟了」，能力**会**在下次 DSH 启动时注册 —— 注册进**当初要求它的那个** profile。pending 标记记着自己属于哪个 profile，所以在那次重启之前切换 profile，也不会把包装错地方。
 
 ## 界面语言（Language）
 
@@ -672,6 +794,12 @@ UI 支持：「日志」实时面板（自动滚动/清空）、**打开日志�
 
 **为什么安全模式下工具栏不能自动隐藏？**
 「退出安全模式」按钮与琥珀色徽标就长在工具栏上，收起它等于把人困在安全模式里，所以安全模式**强制固定显示**，首选项里的开关在这期间也会被禁用。见「工具栏显示模式」。
+
+**我原来用的是「记忆，技能与知识库」，怎么变成别的了？那 `dsh-kb` 呢？**
+那一块已更名为**记忆，技能与工具**，现在装的是两个插件：`dsh-tool-search` 与 `dsh-memory2skill`。旧的 `dsh-kb` 不再随程序分发。如果它还在你的 profile 里（从更早版本装过），会照原样继续工作 —— 本程序只是不再提供安装它。想去掉的话走 DSH 自己的插件页，或 `dsh plugin --profile <名字> remove dsh-kb`。见「记忆，技能与工具」。
+
+**某个 profile 显示「已安装，但当前 Profile 没有注册」，是坏了吗？**
+不是。这是「全局装好了、但从来没给过**这个** profile」的正常状态。能力是按 profile 按需勾选的：到 **⚙ 首选项 → 装能力…** 补装，或者新建下一个 profile 时勾上它。见「Profile 管理」。
 
 ## 许可证（License）
 
